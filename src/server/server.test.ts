@@ -8,18 +8,22 @@ import { ExchangeServer } from './server';
 import { MEMO_PROGRAM_ID, type FetchLike } from './receipts';
 import { parseUsdToCents } from './feed';
 
+// Deterministic clock: one minute into a 5-minute Up/Down round. (Rounds deliberately don't open
+// within 20s of a boundary, so tests using the wall clock were timing-dependent.)
+const T0 = Math.floor(Date.now() / 300_000) * 300_000 + 60_000;
+
 function stubFeed() {
   const prices: Partial<Record<Asset, SpotPrice>> = {
-    BTC: { usdCents: 9_600_000, ts: Date.now(), source: 'simulated' },
-    ETH: { usdCents: 350_000, ts: Date.now(), source: 'simulated' },
-    SOL: { usdCents: 18_000, ts: Date.now(), source: 'simulated' },
+    BTC: { usdCents: 9_600_000, ts: T0, source: 'simulated' },
+    ETH: { usdCents: 350_000, ts: T0, source: 'simulated' },
+    SOL: { usdCents: 18_000, ts: T0, source: 'simulated' },
   };
   return { mode: 'simulated' as const, prices, get: (a: Asset) => prices[a] };
 }
 
 function makeServer(opts: { fetchImpl?: FetchLike } = {}) {
   const sent: ServerMessage[] = [];
-  let now = Date.now();
+  let now = T0;
   const feed = stubFeed();
   const server = new ExchangeServer({ send: (m) => sent.push(m), feed, now: () => now, seed: 7, ...opts });
   const advance = (ms: number) => {
