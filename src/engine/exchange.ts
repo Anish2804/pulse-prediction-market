@@ -88,6 +88,8 @@ export interface ExchangeState {
   commandSeq: number;
   /** All money that ever entered from outside (initial balances + deposits). Total money must equal this. */
   depositedMicro: Micro;
+  /** Last journal entry number. Part of state so recovery continues the sequence exactly. */
+  journalN?: number;
   markets: Record<string, Market>;
   accounts: Record<string, Account>;
   orders: Record<string, Order>;
@@ -176,6 +178,8 @@ export interface EngineHooks {
   onCommand?: (cmd: Command, seq: number) => void;
   /** Called with the journal entries of each successful command (none for a rejected one). */
   onJournal?: (entries: JournalEntry[]) => void;
+  /** Called with the change events of each successful command (for persistence projections). */
+  onEvents?: (events: EngineEvent[]) => void;
 }
 
 function emptyLadder(): string[][] {
@@ -220,7 +224,6 @@ export class Exchange {
   private hooks: EngineHooks;
   private depth = 0;
   private journal: JournalEntry[] = [];
-  private journalN = 0;
   private clearing = 0;
 
   constructor(state: ExchangeState = createEmptyState(), hooks: EngineHooks = {}) {
@@ -278,6 +281,7 @@ export class Exchange {
       if (this.clearing !== 0) throw new EngineError('INTERNAL', `clearing account not flat (${this.clearing})`);
       this.state.commandSeq++;
       if (this.journal.length) this.hooks.onJournal?.(this.journal);
+      if (this.hooks.onEvents && this.events.length > eventMark) this.hooks.onEvents(this.events.slice(eventMark));
       this.hooks.onCommand?.({ c, a: recorded } as Command, this.state.commandSeq);
       return result;
     } catch (e) {
@@ -328,7 +332,8 @@ export class Exchange {
     if (!Number.isSafeInteger(amount) || amount < 0) throw new EngineError('INTERNAL', `invalid transfer amount ${amount}`);
     this.adjust(from, -amount);
     this.adjust(to, amount);
-    this.journal.push({ n: ++this.journalN, txn, from, to, amountMicro: amount, reason, ts, commandSeq: this.state.commandSeq + 1 });
+    this.state.journalN = (this.state.journalN ?? 0) + 1;
+    this.journal.push({ n: this.state.journalN, txn, from, to, amountMicro: amount, reason, ts, commandSeq: this.state.commandSeq + 1 });
   }
 
   private adjust(a: LedgerAccount, delta: Micro) {

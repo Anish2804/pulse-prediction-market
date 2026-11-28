@@ -1,4 +1,6 @@
 import { ed25519 } from '@noble/curves/ed25519.js';
+import { sha256 } from '@noble/hashes/sha2.js';
+import { bytesToHex } from '@noble/hashes/utils.js';
 import { getBase58Encoder } from '@solana/kit';
 import { EngineError } from '@/engine/errors';
 import type { Session, SignInChallenge } from './protocol';
@@ -11,6 +13,7 @@ import type { Session, SignInChallenge } from './protocol';
  *  - Nonces are random (128-bit), expire after 5 minutes and are deleted on first use (replay protection).
  *  - The signature is verified as Ed25519 over the exact message bytes against the claimed public key.
  *  - Sessions are random bearer tokens with a 24h expiry. They never contain or derive from key material.
+ *  - Only SHA-256(token) is stored, so a leaked snapshot or database dump contains no usable tokens.
  */
 
 const NONCE_TTL_MS = 5 * 60_000;
@@ -19,8 +22,11 @@ const ADDRESS_RE = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
 
 export interface AuthState {
   nonces: Record<string, { nonce: string; message: string; expiresAt: number }>;
+  /** Keyed by SHA-256(token) hex. The stored Session's `token` field is blanked. */
   sessions: Record<string, Session>;
 }
+
+export const hashToken = (token: string) => bytesToHex(sha256(new TextEncoder().encode(token)));
 
 export const createAuthState = (): AuthState => ({ nonces: {}, sessions: {} });
 
@@ -84,17 +90,22 @@ export function verifySignIn(state: AuthState, address: string, message: string,
   }
   if (!ok) throw new EngineError('AUTH_SIGNATURE_INVALID', 'Signature verification failed.');
   const session: Session = { token: randomHex(32), address, issuedAt: now, expiresAt: now + SESSION_TTL_MS };
-  state.sessions[session.token] = session;
+  state.sessions[hashToken(session.token)] = { ...session, token: '' };
   return session;
 }
 
 export function requireSession(state: AuthState, token: string | undefined, now: number): Session {
-  const s = token ? state.sessions[token] : undefined;
+  const key = token ? hashToken(token) : undefined;
+  const s = key ? state.sessions[key] : undefined;
   if (!s || now > s.expiresAt) {
-    if (token) delete state.sessions[token];
+    if (key) delete state.sessions[key];
     throw new EngineError('UNAUTHENTICATED', 'Connect and sign in with your wallet first.');
   }
-  return s;
+  return { ...s, token: token! };
+}
+
+export function revokeSession(state: AuthState, token: string) {
+  delete state.sessions[hashToken(token)];
 }
 
 /** Token bucket rate limiter: `capacity` requests, refilled at `perSecond`. */

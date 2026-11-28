@@ -11,3 +11,5 @@ test-results
 .vscode/*
 !.vscode/extensions.json
 lighthouse-*.html
+dist-server
+.pglite

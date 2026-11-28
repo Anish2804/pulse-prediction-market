@@ -141,7 +141,9 @@ export class Simulator {
     // No real price: don't invent a strike. First generations are retried by ensureTemplates();
     // replacements always have a price in practice (the market they replace needed one).
     if (t.model.type === 'cryptoThreshold' && !this.feed.get(t.model.asset)) return;
-    const gen = (this.sim.templateGen[t.key] ?? 0) + 1;
+    let gen = (this.sim.templateGen[t.key] ?? 0) + 1;
+    // After recovery the simulator's bookkeeping may lag the replayed markets; skip used ids.
+    while (this.ex.state.markets[gen === 1 ? t.key : `${t.key}-${gen}`]) gen++;
     this.sim.templateGen[t.key] = gen;
     const id = gen === 1 ? t.key : `${t.key}-${gen}`;
     let question = t.question;

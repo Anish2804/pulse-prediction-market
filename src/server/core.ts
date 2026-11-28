@@ -13,13 +13,13 @@
  * a snapshot a client just received is harmless to re-apply.
  */
 
-import { Exchange, TREASURY_ID, checkInvariants, createEmptyState, type EngineHooks, type ExchangeState } from '@/engine/exchange';
+import { Exchange, TREASURY_ID, checkInvariants, createEmptyState, type Command, type EngineHooks, type ExchangeState } from '@/engine/exchange';
 import { EngineError, isEngineError } from '@/engine/errors';
 import { FEE_SCHEDULE } from '@/engine/fees';
 import { MICRO_PER_CENT, MICRO_PER_USDC } from '@/engine/money';
 import { FEE_CATEGORY_FOR, type Candle, type Market, type Order, type Position, type PricePoint } from '@/engine/types';
 import { Simulator, USER_ID, createSimState, type PriceSource, type SimState } from '@/sim/simulator';
-import { RateLimiter, createAuthState, issueChallenge, requireSession, verifySignIn, type AuthState } from './auth';
+import { RateLimiter, createAuthState, hashToken, issueChallenge, requireSession, revokeSession, verifySignIn, type AuthState } from './auth';
 import { assertSignatureFormat, receiptMemo, tradeHash, verifyReceiptOnChain, type FetchLike } from './receipts';
 import { ClientMessageSchema, RPC_PARAMS, formatZodError } from './schemas';
 import { createMetrics, type Metrics } from './metrics';
@@ -76,6 +76,16 @@ export interface CoreOptions {
   logger?: Logger;
   /** Await durability (e.g. PostgreSQL commit) before replying to a mutating RPC. */
   afterMutation?: () => Promise<void>;
+  /** Commands logged after the restored checkpoint, replayed before the core starts (recovery). */
+  replay?: Command[];
+  /** Server mode: origins allowed in sign-in messages (e.g. https://app.example.com). */
+  allowedOrigins?: string[];
+  /** Durable side effects outside the engine; queued into the same commit as the RPC's commands. */
+  onSessionCreated?: (s: { tokenHash: string; address: string; accountId: string; issuedAt: number; expiresAt: number }) => void;
+  onSessionRevoked?: (tokenHash: string) => void;
+  onReceipt?: (r: Receipt & { accountId: string }) => void;
+  /** Order submission rate limit per account (token bucket). */
+  orderRate?: { burst: number; perSecond: number };
 }
 
 const MUTATING: ReadonlySet<RpcMethod> = new Set(['placeOrder', 'cancelOrder', 'replaceOrder', 'cancelAll', 'deposit', 'authVerify', 'authLogout', 'registerReceipt', 'forceResolve']);
@@ -159,7 +169,7 @@ export class ExchangeCore {
   private readonly opts: CoreOptions;
   private readonly now: () => number;
   private readonly log: Logger;
-  private readonly orderLimiter = new RateLimiter(12, 6);
+  private readonly orderLimiter: RateLimiter;
   private readonly rpcLimiter = new RateLimiter(120, 60);
   private readonly authLimiter = new RateLimiter(10, 0.5);
   // Shared, per-flush state
@@ -177,11 +187,18 @@ export class ExchangeCore {
   constructor(opts: CoreOptions) {
     this.opts = opts;
     this.mode = opts.mode;
+    this.orderLimiter = new RateLimiter(opts.orderRate?.burst ?? 12, opts.orderRate?.perSecond ?? 6);
     this.now = opts.now ?? Date.now;
     this.log = opts.logger ?? (() => {});
     const now = this.now();
     const restored = opts.restored?.schema === PERSIST_SCHEMA ? opts.restored : undefined;
-    this.ex = new Exchange(restored?.exchange ?? createEmptyState(), opts.hooks ?? {});
+    // Recovery: start from the checkpoint, replay the commands logged after it (with persistence
+    // hooks OFF so nothing is re-logged), then attach the hooks for new commands.
+    this.ex = new Exchange(restored?.exchange ?? createEmptyState());
+    for (const c of opts.replay ?? []) this.ex.apply(c);
+    this.replayed = opts.replay?.length ?? 0;
+    this.ex.drainEvents();
+    this.ex.setHooks(opts.hooks ?? {});
     this.sim = restored?.sim ?? createSimState(now);
     this.auth = restored?.auth ?? createAuthState();
     this.receipts = restored?.receipts ?? {};
@@ -192,8 +209,10 @@ export class ExchangeCore {
     this.ex.drainEvents();
   }
 
+  readonly replayed: number;
+
   get restored() {
-    return this.opts.restored?.schema === PERSIST_SCHEMA;
+    return this.opts.restored?.schema === PERSIST_SCHEMA || this.replayed > 0;
   }
 
   // ── Sessions ──────────────────────────────────────────────────────────────────────────
@@ -342,11 +361,16 @@ export class ExchangeCore {
         return this.leaderboard(p.by === 'volume' ? 'volume' : 'pnl', s.accountId);
       case 'authNonce':
         if (!this.authLimiter.take(`nonce:${String(p.address)}`, now)) throw new EngineError('RATE_LIMITED', 'Too many sign-in attempts. Wait a minute.');
+        if (this.mode === 'server' && this.opts.allowedOrigins?.length && !this.opts.allowedOrigins.includes(String(p.origin))) {
+          throw new EngineError('AUTH_MESSAGE_INVALID', 'Sign-in is not allowed from this origin.');
+        }
         return issueChallenge(this.auth, String(p.address), String(p.origin), now);
       case 'authVerify': {
         const session = verifySignIn(this.auth, String(p.address), String(p.message), new Uint8Array(p.signature as number[]), now);
         // Bind this connection to the signed-in identity (demo mode keeps the local account).
-        this.bindAccount(s, this.accountForAddress(session.address));
+        const accountId = this.accountForAddress(session.address);
+        this.bindAccount(s, accountId);
+        this.opts.onSessionCreated?.({ tokenHash: hashToken(session.token), address: session.address, accountId, issuedAt: session.issuedAt, expiresAt: session.expiresAt });
         return session;
       }
       case 'authSession': {
@@ -357,7 +381,8 @@ export class ExchangeCore {
         }
       }
       case 'authLogout':
-        delete this.auth.sessions[String(p.token)];
+        revokeSession(this.auth, String(p.token));
+        this.opts.onSessionRevoked?.(hashToken(String(p.token)));
         if (this.mode === 'server') this.bindAccount(s, null);
         return { ok: true };
       case 'receiptPayload': {
@@ -559,6 +584,7 @@ export class ExchangeCore {
       }
     }
     this.receipts[tradeId] = { ...receipt, accountId };
+    this.opts.onReceipt?.({ ...receipt, accountId });
     if (receipt.status === 'VERIFIED') {
       this.ex.addActivity(accountId, 'RECEIPT_RECORDED', `Devnet receipt verified for trade ${tradeId}`, this.now(), { marketId: trade.marketId, tradeId });
     }
