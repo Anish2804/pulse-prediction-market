@@ -114,11 +114,11 @@ export class Simulator {
 
   // ── Bootstrap ──────────────────────────────────────────────────────────────────────────
 
-  bootstrap(now: number) {
+  bootstrap(now: number, opts: { demoUser?: boolean } = {}) {
     for (const m of MAKERS) this.ex.createAccount(m.id, m.name, 5_000_000 * MICRO_PER_USDC, { isBot: true, now });
     for (const t of TAKERS) this.ex.createAccount(t.id, t.name, 250_000 * MICRO_PER_USDC, { isBot: true, now });
     // Demo account: $1,000 demo USDC plus a $25 promo line (displayed, not spendable).
-    this.ex.createAccount(USER_ID, 'You', 1_000 * MICRO_PER_USDC, { now, promoMicro: 25 * MICRO_PER_USDC });
+    if (opts.demoUser ?? true) this.ex.createAccount(USER_ID, 'You', 1_000 * MICRO_PER_USDC, { now, promoMicro: 25 * MICRO_PER_USDC });
 
     this.ensureTemplates(now);
     this.ensureUpDown(now);

@@ -31,7 +31,7 @@ async function persist() {
   const t0 = performance.now();
   try {
     await saveState(server.snapshot());
-    server.notePersist(performance.now() - t0, 0);
+    server.notePersist(performance.now() - t0);
   } catch (e) {
     server.dirty = true;
     console.warn('[pulse-worker] persist failed', e);

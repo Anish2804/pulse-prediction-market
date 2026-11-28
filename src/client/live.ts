@@ -128,7 +128,11 @@ export class TradesStore {
     this.emit();
   }
   applyDelta(t: PublicTrade[]) {
-    this.trades = [...t, ...this.trades].slice(0, 60);
+    // A delta can overlap the snapshot we just received (updates are absolute); dedupe by id.
+    const seen = new Set(this.trades.map((x) => x.id));
+    const fresh = t.filter((x) => !seen.has(x.id));
+    if (!fresh.length) return;
+    this.trades = [...fresh, ...this.trades].slice(0, 60);
     this.emit();
   }
   private emit() {

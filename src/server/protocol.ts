@@ -43,6 +43,8 @@ export interface TickerEntry {
   change: number;
   volumeMicro: Micro;
   status: MarketStatus;
+  /** USDC resting within 5¢ of the best bid/ask (both sides): a simple liquidity measure. */
+  depthMicro?: Micro;
   /** In-play score for LIVE markets. */
   live?: { homeScore: number; awayScore: number; minute: number };
   /** Monotonic counter so cards can flash on change. */
@@ -181,6 +183,7 @@ export interface RpcMethods {
   getHistory: { params: { marketId: string; range: CandleRange }; result: { points: PricePoint[]; candles: Candle[] } };
   placeOrder: { params: PlaceOrderInput; result: PlaceOrderResult };
   cancelOrder: { params: { orderId: string }; result: Order };
+  replaceOrder: { params: { orderId: string; clientOrderId: string; price?: number; shares?: number }; result: { cancelled: Order; placed: PlaceOrderResult } };
   cancelAll: { params: { marketId?: string }; result: { cancelled: number } };
   getPortfolio: { params: void; result: PortfolioSnapshot };
   deposit: { params: { amountMicro: Micro }; result: Account };
@@ -203,7 +206,8 @@ export type Channel = 'ticker' | 'account' | 'feed' | `book:${string}` | `trades
 
 export interface ChannelData {
   ticker: { snap: Record<string, TickerEntry>; delta: Record<string, TickerEntry> };
-  account: { snap: PortfolioSnapshot; delta: AccountDelta };
+  /** `null` snapshot = this connection is not signed in (server mode). */
+  account: { snap: PortfolioSnapshot | null; delta: AccountDelta };
   feed: { snap: FeedStatus; delta: FeedStatus };
   book: { snap: BookSnapshot; delta: BookLevelChange[] };
   trades: { snap: PublicTrade[]; delta: PublicTrade[] };
@@ -214,10 +218,14 @@ export type ChannelKind<C extends Channel> = C extends `book:${string}` ? 'book'
 export type ClientMessage =
   | { t: 'rpc'; id: number; method: RpcMethod; params: unknown }
   | { t: 'sub'; channel: Channel }
-  | { t: 'unsub'; channel: Channel };
+  | { t: 'unsub'; channel: Channel }
+  /** Server mode: bind this connection to a signed-in session. */
+  | { t: 'auth'; token: string }
+  /** Application heartbeat; the server answers with `pong`. */
+  | { t: 'ping'; ts: number };
 
 export interface RpcError {
-  code: EngineErrorCode | 'TIMEOUT' | 'DISCONNECTED';
+  code: EngineErrorCode | 'TIMEOUT' | 'DISCONNECTED' | 'BAD_REQUEST';
   message: string;
 }
 
@@ -226,7 +234,10 @@ export type ServerMessage =
   | { t: 'res'; id: number; ok: false; error: RpcError }
   | { t: 'snap'; channel: Channel; seq: number; data: unknown }
   | { t: 'delta'; channel: Channel; seq: number; data: unknown }
-  | { t: 'ready'; serverTime: number; restored: boolean };
+  | { t: 'ready'; serverTime: number; restored: boolean; mode?: 'demo' | 'server' }
+  | { t: 'pong'; ts: number }
+  /** Result of an `auth` message: the account this connection now trades as (null = signed out). */
+  | { t: 'authed'; accountId: string | null };
 
 export function channelKind(c: Channel): 'ticker' | 'account' | 'feed' | 'book' | 'trades' {
   if (c.startsWith('book:')) return 'book';
