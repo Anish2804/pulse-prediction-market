@@ -28,7 +28,7 @@ export type Intensity = 'calm' | 'normal' | 'busy' | 'stress';
 const INTENSITY: Record<Intensity, number> = { calm: 0.4, normal: 1, busy: 3, stress: 12 };
 
 export const USER_ID = 'you';
-export const UPDOWN_ROUND_MS = 5 * 60_000; // [PULSE] YeNo does not publish its round length.
+export const UPDOWN_ROUND_MS = 5 * 60_000;
 export const LIVE_MATCH_MS = 12 * 60_000; // 90 match-minutes compressed into 12 real minutes.
 const DAY = 86_400_000;
 const ANNUAL_VOL: Record<Asset, number> = { BTC: 0.5, ETH: 0.65, SOL: 0.8 };
@@ -117,7 +117,7 @@ export class Simulator {
   bootstrap(now: number) {
     for (const m of MAKERS) this.ex.createAccount(m.id, m.name, 5_000_000 * MICRO_PER_USDC, { isBot: true, now });
     for (const t of TAKERS) this.ex.createAccount(t.id, t.name, 250_000 * MICRO_PER_USDC, { isBot: true, now });
-    // Demo account: $1,000 demo USDC plus a $25 promo line (displayed, not spendable) the way YeNo shows promo credit.
+    // Demo account: $1,000 demo USDC plus a $25 promo line (displayed, not spendable).
     this.ex.createAccount(USER_ID, 'You', 1_000 * MICRO_PER_USDC, { now, promoMicro: 25 * MICRO_PER_USDC });
 
     this.ensureTemplates(now);

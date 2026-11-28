@@ -66,7 +66,7 @@ If the UI receives 5 after 3, it knows it **missed** message 4, so its copy migh
 
 ## 9. Fees
 
-PULSE uses YeNo's published formula: `fee = shares × rate × price × (1 − price)`. The `price × (1 − price)` part is largest at 50¢ (most uncertain) and tiny near 1¢ or 99¢. **Makers** (orders that rest in the book) and **takers** (orders that trade immediately) can have different rates.
+PULSE's fee formula: `fee = shares × rate × price × (1 − price)`. The `price × (1 − price)` part is largest at 50¢ (most uncertain) and tiny near 1¢ or 99¢. **Makers** (orders that rest in the book) and **takers** (orders that trade immediately) can have different rates.
 
 ## 10. Wallets and Solana
 

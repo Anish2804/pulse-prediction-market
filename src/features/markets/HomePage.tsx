@@ -36,7 +36,7 @@ export default function HomePage() {
   const markets = useMarkets();
 
   useEffect(() => {
-    document.title = 'PULSE · Prediction Market Terminal';
+    document.title = 'PULSE · Real-Time Prediction Market Trading Terminal';
   }, []);
   useHotkeys({ '/': () => search.current?.focus() });
 

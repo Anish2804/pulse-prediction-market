@@ -17,7 +17,7 @@ export type OrderStatus =
 
 export type CancelReason = 'USER' | 'IOC_REMAINDER' | 'SELF_TRADE' | 'MARKET_CLOSED';
 
-/** Display categories, matching the categories YeNo shows publicly. */
+/** Display categories shown in market navigation. */
 export const DISPLAY_CATEGORIES = [
   'Crypto',
   'Football',
@@ -168,7 +168,7 @@ export interface Account {
   cashMicro: Micro;
   /** USDC reserved by resting BUY orders. */
   lockedMicro: Micro;
-  /** Promotional credit, shown separately the way YeNo's portfolio shows it. Not spendable in PULSE. */
+  /** Promotional credit, shown separately in the portfolio. Display only; not spendable. */
   promoMicro: Micro;
   createdAt: number;
   /** Total traded notional, for the leaderboard. */

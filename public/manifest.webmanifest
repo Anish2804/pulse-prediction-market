@@ -1,0 +1,11 @@
+{
+  "name": "PULSE · Real-Time Prediction Market Trading Terminal",
+  "short_name": "PULSE",
+  "description": "Real-time YES/NO prediction market trading terminal with a live order book and portfolio.",
+  "start_url": ".",
+  "scope": ".",
+  "display": "standalone",
+  "background_color": "#0a0d13",
+  "theme_color": "#0a0d13",
+  "icons": [{ "src": "favicon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }]
+}

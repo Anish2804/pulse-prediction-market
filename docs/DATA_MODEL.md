@@ -14,7 +14,7 @@ Below, each entity is described with its fields, constraints and indexes, follow
 | name, isBot | string, bool | bots are labelled in the UI |
 | cashMicro | int | spendable USDC; **≥ 0** (treasury exempt) |
 | lockedMicro | int | **= Σ reservedMicro of the account's live BUY orders** |
-| promoMicro | int | displayed like YeNo's promo credit; not spendable |
+| promoMicro | int | displayed as promo credit; not spendable |
 | volumeMicro | int | leaderboard |
 
 ### `markets`

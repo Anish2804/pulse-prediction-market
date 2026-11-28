@@ -76,7 +76,7 @@ export function Layout() {
 function SimBanner() {
   return (
     <div className="border-b border-warn/20 bg-warn/[0.07] px-4 py-1.5 text-center text-[11px] text-warn">
-      Simulated exchange with demo USDC · not real money · independent project, not affiliated with YeNo.{' '}
+      Simulated exchange with demo USDC · no real money · bots provide liquidity.{' '}
       <Link to="/about" className="font-semibold underline underline-offset-2">
         About this demo
       </Link>
@@ -170,7 +170,7 @@ function BottomNav() {
 function Footer({ onShortcuts }: { onShortcuts: () => void }) {
   return (
     <footer className="mx-auto mb-16 flex max-w-7xl flex-wrap items-center justify-between gap-3 border-t border-line px-4 py-6 text-xs text-faint md:mb-0">
-      <p>PULSE is an independent portfolio project. Not affiliated with, endorsed by, or connected to YeNo. No real money.</p>
+      <p>PULSE · Real-Time Prediction Market Trading Terminal. Simulated trading with demo USDC; no real money.</p>
       <div className="flex gap-4">
         <Link to="/about" className="hover:text-text">
           About & architecture

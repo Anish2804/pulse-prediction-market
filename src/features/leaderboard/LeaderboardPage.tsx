@@ -4,7 +4,7 @@ import { useLeaderboard } from '@/client/queries';
 import { Badge, ErrorState, LoadingBlock, Segmented } from '@/ui/primitives';
 import { formatPnl, formatVolume } from '@/ui/format';
 
-/** YeNo ranks traders "by volume and profit"; PULSE offers both views over the simulated session. */
+/** Traders ranked by profit or by volume over the simulated session. */
 export default function LeaderboardPage() {
   const [by, setBy] = useState<'pnl' | 'volume'>('pnl');
   const { data, isPending, isError, refetch } = useLeaderboard(by);

@@ -3,7 +3,7 @@ import { ceilDiv, type Cents, type Micro } from './money';
 /**
  * Fee model.
  *
- * Formula and rates are taken from YeNo's public terms page (yeno.market/terms):
+ * PULSE fee schedule:
  *   fee = shares × feeRate × price × (1 − price), applied at match time.
  * Rates are stored in basis points (1 bp = 0.01%), e.g. 0.08 → 800 bp.
  *

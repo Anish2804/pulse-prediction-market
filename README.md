@@ -4,9 +4,7 @@
 
 PULSE is a trader-facing YES/NO prediction-market terminal: market discovery, market pages with a live order book, a trade ticket, and a portfolio with live P&L. It runs on a **fully working simulated exchange** (central limit order book + integer ledger) inside a Web Worker, with real BTC/ETH/SOL prices driving the crypto and Up/Down markets, and Solana wallet sign-in with verifiable Devnet receipts.
 
-It was built to show the work described in YeNo's *Website Development* role ("market pages, portfolio, and the shared components underneath … speed, accessibility, and state that does not surprise people"), modelled on YeNo's publicly documented workflows.
-
-> **Independent project.** Not affiliated with, endorsed by, or connected to YeNo. All trading uses simulated demo USDC; no real money moves. Non-crypto markets use fictional teams, places and companies.
+> **Simulated trading.** All trading uses demo USDC; no real money moves and nothing settles on-chain. Non-crypto markets use fictional teams, places and companies.
 
 ---
 
@@ -14,7 +12,7 @@ It was built to show the work described in YeNo's *Website Development* role ("m
 
 1. **Markets → any card → Yes/No.** Quick trade in a dialog, priced from the live book.
 2. **Open a market.** The order book, trade tape and chart update in real time. Click a price in the book to pre-fill a limit order. Keyboard: `B`/`S`, `Y`/`N`, `M`/`L`.
-3. **Portfolio.** Overview, **Open** (resting limits), **Active** (live P&L, *Exit*), **Closed**, **Activity**: the same structure as YeNo's guide.
+3. **Portfolio.** Overview, **Open** (resting limits), **Active** (live P&L, *Exit*), **Closed**, **Activity**.
 4. **Up/Down.** 5-minute BTC/ETH rounds with a countdown, opening price vs. live price, auto-settlement.
 5. **System panel (⚙ or `` ` ``).** Add 1.5s latency, drop 20% of messages, or **go offline**. Watch the UI pause trading, then recover from a fresh snapshot. Crank simulation to *Stress* and watch the FPS counter.
 6. **Wallet.** Connect any Wallet Standard Solana wallet (e.g. Phantom on Devnet), Sign-In With Solana, then *Record on Devnet* for a fill.
@@ -25,7 +23,7 @@ It was built to show the work described in YeNo's *Website Development* role ("m
 |---|---|
 | **Matching engine** | One YES-priced book per market; BUY YES × BUY NO **mints** a pair, SELL × SELL **burns** it, otherwise shares **transfer**. Price-time priority, maker-price execution, partial fills, IOC market orders, self-trade prevention, idempotent submission. |
 | **Ledger** | Integer micro-USDC (no floats). Reservations before matching (no double spend). Invariants (money conserved; YES = NO = collateral/$1) are **property-tested** over 600 random order sequences. |
-| **YeNo alignment** | Fee formula `shares × rate × p × (1−p)` with YeNo's published per-category maker/taker rates; $4–$50 order limits; dollar-amount market orders; Resolution tab; void → refund; Live, Up/Down, Leaderboard (profit & volume). |
+| **Product rules** | Fee formula `shares × rate × p × (1−p)` with per-category maker/taker rates; $4–$50 order limits; dollar-amount market orders; Resolution tab; void → refund; Live, Up/Down, Leaderboard (profit & volume). |
 | **Real-time** | WebSocket-style protocol: RPC + channel subscriptions with **snapshot + sequenced deltas**, gap detection → automatic resync, server-side coalescing (≤1 delta/channel/100 ms), ref-counted subscriptions. |
 | **Predictable state** | Server state in TanStack Query, streaming state in per-key external stores, UI state in Zustand. Optimistic "Submitting…" rows and optimistic cancel with rollback. Slippage guard + "price moved" warning. Filters in the URL. One exchange per browser via Web Locks. |
 | **Performance** | Exchange off the main thread; per-market subscriptions (one card re-renders, not the grid); chart updates bypass React; route + vendor code splitting (chart and Solana SDK lazy-loaded). |
@@ -82,7 +80,6 @@ React 19 · TypeScript (strict, `exactOptionalPropertyTypes`, `noUncheckedIndexe
 - [PERFORMANCE.md](docs/PERFORMANCE.md): techniques and measured before/after
 - [ACCESSIBILITY.md](docs/ACCESSIBILITY.md): audit results and patterns
 - [DEPLOYMENT.md](docs/DEPLOYMENT.md): CI/CD and hosting
-- [YENO_ALIGNMENT.md](docs/YENO_ALIGNMENT.md): what's verified from YeNo's public pages vs. PULSE decisions
 - [PROJECT_EXPLAINED.md](docs/PROJECT_EXPLAINED.md): beginner-friendly walkthrough
 - [INTERVIEW_GUIDE.md](docs/INTERVIEW_GUIDE.md): questions and answers about the design
 

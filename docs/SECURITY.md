@@ -28,4 +28,4 @@ PULSE holds no real funds and has no server, but it implements the controls a re
 
 ## Reporting
 
-This is a portfolio project; please open a GitHub issue.
+Please open a GitHub issue.

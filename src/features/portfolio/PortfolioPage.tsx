@@ -13,7 +13,7 @@ import { ReceiptButton } from '@/features/wallet/ReceiptButton';
 type Tab = 'open' | 'active' | 'closed' | 'activity';
 
 /**
- * Portfolio, structured like YeNo's public guide describes it:
+ * Portfolio sections:
  *   Overview · Open (resting limit orders) · Active (matched shares, live P&L, Exit) · Closed · Activity
  * Everything here is pushed over the `account` channel, so fills and P&L update without polling.
  */
@@ -96,7 +96,7 @@ function Overview({ data }: { data: PortfolioSnapshot }) {
 function DepositDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
   const deposit = useDeposit();
   return (
-    <Dialog open={open} onClose={onClose} title="Add demo USDC" description="Simulated deposit. Minimum $5, matching YeNo's minimum deposit.">
+    <Dialog open={open} onClose={onClose} title="Add demo USDC" description="Simulated deposit of demo USDC. Minimum $5.">
       <div className="grid grid-cols-3 gap-2">
         {[25, 100, 500].map((v) => (
           <Button key={v} loading={deposit.isPending && deposit.variables === v * MICRO_PER_USDC} onClick={() => deposit.mutate(v * MICRO_PER_USDC, { onSuccess: onClose })}>

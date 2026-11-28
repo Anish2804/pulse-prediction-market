@@ -1,84 +1,100 @@
 import { useEffect } from 'react';
 import { Link } from 'react-router';
 import { FEE_SCHEDULE } from '@/engine/fees';
+import { getServerUrl } from '@/client/mode';
 
-const VERIFIED: [string, string][] = [
-  ['Binary YES/NO markets priced 1¢–99¢; winning shares pay $1, losing shares $0', 'yeno.market/about, guide.yeno.trade'],
-  ['Central limit order book, peer-to-peer ("trading against other users, not the house")', 'yeno.market/about, guide'],
-  ['Limit orders rest until filled or cancelled; market orders are entered as a dollar amount and are not cancellable', 'guide.yeno.trade'],
-  ['Order size: min $4, max $50 per order', 'guide.yeno.trade'],
-  ['Fee = shares × rate × price × (1 − price), at match time, rates by category (maker/taker)', 'yeno.market/terms'],
-  ['Portfolio: Overview (value, all-time P&L, available USDC, promo credit), Open, Active (with Exit), Closed, Activity', 'guide.yeno.trade'],
-  ['Markets resolve from pre-defined sources shown on a Resolution tab; void markets refund stakes', 'guide.yeno.trade'],
-  ['Sections: Home, Live (in-play), Up/Down (short BTC/ETH rounds), Portfolio, Leaderboard (volume & profit)', 'yeno.market'],
-  ['Collateral is USDC; built on Solana; wallet sign-in supported (Phantom and others)', 'yeno.market, guide'],
-];
-
-const PULSE: [string, string][] = [
-  ['Matching engine, ledger and every rule not listed above', 'Independent design. YeNo’s internals are not public.'],
-  ['One YES-priced book per market with mint/burn/transfer', 'Standard binary-market design; documented in ARCHITECTURE.md'],
-  ['Selling an entire position is exempt from the $4 minimum', 'So small leftovers can always exit'],
-  ['Self-trade prevention: cancel resting order', 'Common exchange practice'],
-  ['5-minute Up/Down rounds; void on stale or switched price feed', 'YeNo does not publish round length or feed'],
-  ['Exchange runs in a Web Worker with a WebSocket-style protocol', 'Lets the demo be fully functional with no backend to host'],
-  ['Devnet memo receipts for trades', 'Demonstrates wallet signing and on-chain verification; not settlement'],
+const RULES: [string, string][] = [
+  ['Shares and payout', 'Every market is a YES/NO question. Prices run from 1¢ to 99¢; a winning share pays $1.00 and a losing share $0.'],
+  ['Order book', 'One central limit order book per market, matched by price, then time. Trades execute at the resting order’s price.'],
+  ['Limit orders', 'Rest in the book until filled, cancelled, or replaced. Their USDC (or shares) stay reserved until then.'],
+  ['Market orders', 'Entered as a dollar amount (buy) or shares (sell), fill immediately, never rest, and stop at your slippage limit.'],
+  ['Order size', '$4 minimum and $50 maximum per order. Selling an entire position is always allowed, even below $4.'],
+  ['Fees', 'shares × rate × price × (1 − price), charged when an order matches, at maker or taker rates by category.'],
+  ['Resolution', 'Each market lists its source, rules and edge cases. Void markets refund every holder’s stake.'],
 ];
 
 export default function AboutPage() {
   useEffect(() => {
     document.title = 'About · PULSE';
   }, []);
+  const server = getServerUrl();
   return (
     <article className="mx-auto max-w-4xl space-y-8 px-4 pb-24 pt-6 text-sm leading-relaxed">
       <header>
         <h1 className="text-3xl font-bold tracking-tight">About PULSE</h1>
         <p className="mt-3 text-base text-muted">
-          PULSE is a real-time prediction-market trading terminal built as an independent engineering project: market pages, a live order book, a trade ticket, and a portfolio, on top of a
-          fully working simulated exchange. It was designed around the publicly documented YeNo product to show how those trader-facing surfaces can be fast, accessible and predictable.
+          PULSE is a real-time prediction-market trading terminal: market discovery, market pages with a live order book and depth, a trade ticket that previews execution before you commit,
+          and a portfolio with live P&amp;L. It is engineered to stay fast, accessible and predictable while prices change many times a second.
         </p>
         <p className="mt-3 rounded-xl border border-warn/30 bg-warn/10 p-3 text-warn">
-          Not affiliated with, endorsed by, or connected to YeNo. All trading is simulated with demo USDC. Non-crypto markets use fictional teams, places and companies.
+          All trading is simulated with demo USDC; no real money moves and nothing settles on-chain. Liquidity comes from labelled market-making bots. Non-crypto markets use fictional teams,
+          places and companies.
         </p>
       </header>
+
+      <section>
+        <h2 className="mb-3 text-lg font-semibold">How this instance runs</h2>
+        {server ? (
+          <p className="text-muted">
+            <b className="text-text">Server mode.</b> This app is connected to a PULSE server at <code className="text-text">{server}</code>. All signed-in users share one exchange: orders match
+            against each other and against the bots, and balances are stored in PostgreSQL.
+          </p>
+        ) : (
+          <p className="text-muted">
+            <b className="text-text">Demo mode.</b> The exchange runs inside your browser (in a Web Worker) and saves to this browser only. You trade against bots, not other people. The same
+            exchange also runs as a shared multi-user server; see the repository’s deployment guide.
+          </p>
+        )}
+      </section>
 
       <section>
         <h2 className="mb-3 text-lg font-semibold">How it works</h2>
         <ol className="list-decimal space-y-2 pl-5 text-muted">
           <li>
-            <b className="text-text">Exchange in a Web Worker.</b> A matching engine with an integer micro-USDC ledger runs off the main thread, so the UI thread only renders. Bots (market makers and
-            takers) create continuous order flow.
+            <b className="text-text">One engine, two hosts.</b> The same TypeScript matching engine and integer micro-USDC ledger runs in a Web Worker (demo) or a Node server (multi-user).
           </li>
           <li>
-            <b className="text-text">WebSocket-style protocol.</b> The UI talks to the worker using RPC plus channel subscriptions that send a snapshot followed by sequenced deltas. A missing sequence number
-            triggers automatic snapshot recovery. Try it: open the System panel and drop 20% of messages, or go offline.
+            <b className="text-text">Snapshots and sequenced deltas.</b> Every live stream starts with a snapshot, followed by numbered changes. A missing number triggers an automatic resync, so the
+            screen can’t drift from the exchange. Try the System panel: drop 20% of messages, or go offline.
           </li>
           <li>
-            <b className="text-text">Rendering budget.</b> Updates are batched once per animation frame; components subscribe to exactly the market they show; the chart updates without React re-renders; the
-            heavy chart and Solana code are split into separate chunks.
+            <b className="text-text">Rendering budget.</b> Updates are coalesced on the exchange side, applied once per frame, and delivered to the exact component that shows them.
           </li>
           <li>
-            <b className="text-text">Real data where it matters.</b> BTC/ETH/SOL prices come from Coinbase’s public ticker (with a labelled simulated fallback) and drive crypto markets and Up/Down rounds.
+            <b className="text-text">Real prices where it matters.</b> BTC, ETH and SOL come from Coinbase’s public ticker (with a labelled simulated fallback) and drive crypto markets and 5-minute
+            Up/Down rounds.
           </li>
           <li>
-            <b className="text-text">Wallet.</b> Any Wallet Standard Solana wallet can connect, sign in with a server-issued nonce, and record a Devnet memo receipt that the exchange verifies on-chain.
+            <b className="text-text">Wallet sign-in.</b> Any Wallet Standard Solana wallet can sign in with a one-time challenge. Optional Devnet memo receipts attest to a trade record; they are
+            not settlement.
           </li>
         </ol>
       </section>
 
       <section>
-        <h2 className="mb-3 text-lg font-semibold">Verified from YeNo’s public pages</h2>
-        <Table rows={VERIFIED} head={['Behaviour', 'Source']} />
-      </section>
-
-      <section>
-        <h2 className="mb-3 text-lg font-semibold">PULSE design decisions</h2>
-        <Table rows={PULSE} head={['Decision', 'Why']} />
-      </section>
-
-      <section>
-        <h2 className="mb-3 text-lg font-semibold">Fee schedule used</h2>
+        <h2 className="mb-3 text-lg font-semibold">Trading rules</h2>
         <div className="card overflow-x-auto">
           <table className="w-full text-sm">
+            <caption className="sr-only">Trading rules</caption>
+            <tbody className="divide-y divide-line">
+              {RULES.map(([k, v]) => (
+                <tr key={k}>
+                  <th scope="row" className="w-40 px-4 py-2.5 text-left font-semibold">
+                    {k}
+                  </th>
+                  <td className="px-4 py-2.5 text-muted">{v}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section>
+        <h2 className="mb-3 text-lg font-semibold">Fee schedule</h2>
+        <div className="card overflow-x-auto">
+          <table className="w-full text-sm">
+            <caption className="sr-only">Fee rates by category</caption>
             <thead className="border-b border-line text-left text-[11px] uppercase tracking-wide text-faint">
               <tr>
                 <th scope="col" className="px-4 py-2">Category</th>
@@ -90,8 +106,8 @@ export default function AboutPage() {
               {Object.entries(FEE_SCHEDULE).map(([k, v]) => (
                 <tr key={k}>
                   <td className="px-4 py-2">{k}</td>
-                  <td className="tabular px-4 py-2 text-right">{(v.takerBps / 10_000).toFixed(2)}</td>
-                  <td className="tabular px-4 py-2 text-right">{(v.makerBps / 10_000).toFixed(2)}</td>
+                  <td className="tabular px-4 py-2 text-right">{(v.takerBps / 100).toFixed(0)}%</td>
+                  <td className="tabular px-4 py-2 text-right">{(v.makerBps / 100).toFixed(0)}%</td>
                 </tr>
               ))}
             </tbody>
@@ -100,35 +116,15 @@ export default function AboutPage() {
       </section>
 
       <p className="text-muted">
-        Source code, architecture notes, test strategy and measured performance are in the{' '}
+        Source code, architecture, the financial invariants, test strategy and measured performance are in the{' '}
         <a className="font-semibold text-accent-fg underline underline-offset-2" href="https://github.com/Anish2804/pulse-prediction-market" target="_blank" rel="noreferrer">
           GitHub repository
         </a>
-        . <Link to="/" className="font-semibold text-accent-fg underline underline-offset-2">Start trading →</Link>
+        .{' '}
+        <Link to="/" className="font-semibold text-accent-fg underline underline-offset-2">
+          Start trading →
+        </Link>
       </p>
     </article>
-  );
-}
-
-function Table({ rows, head }: { rows: [string, string][]; head: [string, string] }) {
-  return (
-    <div className="card overflow-x-auto">
-      <table className="w-full text-sm">
-        <thead className="border-b border-line text-left text-[11px] uppercase tracking-wide text-faint">
-          <tr>
-            <th scope="col" className="px-4 py-2">{head[0]}</th>
-            <th scope="col" className="px-4 py-2">{head[1]}</th>
-          </tr>
-        </thead>
-        <tbody className="divide-y divide-line">
-          {rows.map(([a, b]) => (
-            <tr key={a}>
-              <td className="px-4 py-2.5">{a}</td>
-              <td className="px-4 py-2.5 text-muted">{b}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
   );
 }

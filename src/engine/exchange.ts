@@ -2,10 +2,9 @@
  * PULSE simulated exchange: a Central Limit Order Book (CLOB) + double-entry-style ledger
  * for binary YES/NO markets.
  *
- * This is an independently designed simulation for a portfolio project. It is NOT YeNo's
- * matching engine; YeNo's internals are not public. Rules that come from YeNo's public pages
- * (fee formula and rates, $4–$50 order limits, limit vs. market behaviour, $1 payout, void refunds)
- * are marked [YeNo public]. Everything else is a PULSE design decision and is marked [PULSE].
+ * Product rules (fee formula and rates, $4–$50 order limits, limit vs. market behaviour, $1 payout,
+ * void refunds) live here and in fees.ts; docs/TRADING_ENGINE.md specifies every rule. Trading is
+ * simulated: balances are demo USDC and no value moves on any chain.
  *
  * ── Single book per market ────────────────────────────────────────────────────────────────
  * All four order intents live in ONE book priced in YES cents:
@@ -18,12 +17,12 @@
  *     SELL NO × BUY NO    → TRANSFER NO between users
  * Invariant: collateral[market] == $1 × YES shares outstanding == $1 × NO shares outstanding.
  *
- * ── Matching rules [PULSE] ────────────────────────────────────────────────────────────────
+ * ── Matching rules ────────────────────────────────────────────────────────────────
  *  1. Price-time priority: best price first; at equal price, earliest arrival (FIFO).
  *  2. Trades execute at the RESTING (maker) order's price. The taker gets any price improvement.
  *  3. LIMIT orders: match what crosses, rest the remainder (GTC) until filled or cancelled.
  *  4. MARKET orders: immediate-or-cancel. BUY is sized by a dollar amount including fees;
- *     SELL is sized in shares. Any unfilled remainder is cancelled. Not cancellable. [YeNo public]
+ *     SELL is sized in shares. Any unfilled remainder is cancelled. Not cancellable.
  *  5. Self-trade prevention: if an order would match the same account's resting order,
  *     the resting order is cancelled ("cancel oldest") and matching continues.
  *  6. BUY orders reserve cash for price + worst-case fee up front; SELL orders reserve shares.
@@ -60,8 +59,8 @@ import {
   type Trade,
 } from './types';
 
-export const MIN_ORDER_MICRO: Micro = 4 * MICRO_PER_USDC; // [YeNo public] "Min $4"
-export const MAX_ORDER_MICRO: Micro = 50 * MICRO_PER_USDC; // [YeNo public] "max $50 per order"
+export const MIN_ORDER_MICRO: Micro = 4 * MICRO_PER_USDC; // product rule: min $4 per order
+export const MAX_ORDER_MICRO: Micro = 50 * MICRO_PER_USDC; // product rule: max $50 per order
 export const TREASURY_ID = 'treasury';
 
 const MAX_TRADES_PER_MARKET = 300;
@@ -432,8 +431,8 @@ export class Exchange {
         if (!isBot) {
           const refPrice = input.type === 'LIMIT' ? limit : this.referencePrice(market.id, input.outcome, 'SELL');
           const value = shares * refPrice * MICRO_PER_CENT;
-          // [PULSE] Selling an ENTIRE position is exempt from the $4 minimum so small
-          // leftovers can always be exited ("Exit anytime" [YeNo public]).
+          // Selling an ENTIRE position is exempt from the $4 minimum so small leftovers can
+          // always be exited.
           if (value > MAX_ORDER_MICRO) {
             throw new EngineError('ABOVE_MAX_ORDER', 'Maximum order size is $50. Sell in smaller parts.');
           }
@@ -787,7 +786,7 @@ export class Exchange {
     this.emit({ type: 'book', marketId });
   }
 
-  /** Pay $1 per winning share from collateral. [YeNo public] winners paid, losers to zero. */
+  /** Pay $1 per winning share from collateral; losing shares settle at zero. */
   resolveMarket(marketId: string, outcome: Outcome, now = Date.now()) {
     const m = this.getMarket(marketId);
     if (m.status === 'RESOLVED' || m.status === 'VOID') return;
@@ -825,9 +824,9 @@ export class Exchange {
   }
 
   /**
-   * Void: every holder is refunded their remaining stake (cost basis). [YeNo public] "full refund of
+   * Void: every holder is refunded their remaining stake (cost basis). A "full refund of
    * your stake". Collateral ($1/pair) rarely equals the sum of stakes after secondary trading, so the
-   * treasury absorbs the difference [PULSE].
+   * treasury absorbs the difference.
    */
   voidMarket(marketId: string, reason: string, now = Date.now()) {
     const m = this.getMarket(marketId);

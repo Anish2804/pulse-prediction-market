@@ -4,11 +4,8 @@ Short, defensible answers about PULSE's design, each pointing to the code.
 
 ## Product & role fit
 
-**Why build this for a Website Development role rather than a backend project?**
-The role owns "market pages, portfolio, and the shared components underneath" with "speed, accessibility, and state that does not surprise people". PULSE spends its complexity there: the ticket, book, portfolio and real-time state. The exchange exists so those surfaces handle real, continuously changing data instead of mocks.
-
-**What did you take from YeNo, and what did you invent?**
-See [YENO_ALIGNMENT.md](YENO_ALIGNMENT.md). From public pages: the fee formula and rates, $4–$50 limits, dollar-amount market orders, portfolio tabs, the Resolution tab, void refunds, Live/Up/Down/Leaderboard. Invented and labelled: the matching internals, round length, price source, receipts. YeNo's developer docs had no API, so the protocol is mine.
+**Where does the complexity in PULSE live?**
+In the trader-facing surfaces (ticket, book, portfolio, real-time state) and in the financial core they sit on. The exchange exists so those surfaces handle real, continuously changing data instead of mocks.
 
 ## Architecture
 

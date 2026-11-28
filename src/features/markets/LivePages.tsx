@@ -100,7 +100,7 @@ export function UpDownPage() {
         </div>
       )}
       <p className="text-xs text-faint">
-        Prices come from Coinbase’s public ticker when reachable, otherwise a clearly labelled simulated feed. Rounds are voided (stakes refunded) if the feed is stale at the end or the source changes mid-round. The 5-minute round length is a PULSE choice; YeNo does not publish its round length.
+        Prices come from Coinbase’s public ticker when reachable, otherwise a clearly labelled simulated feed. Rounds are voided (stakes refunded) if the feed is stale at the end or the source changes mid-round.
       </p>
     </div>
   );

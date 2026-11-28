@@ -2,7 +2,7 @@
   "name": "pulse-prediction-market",
   "private": true,
   "version": "1.0.0",
-  "description": "PULSE: a real-time YES/NO prediction market trading terminal built with React + TypeScript. Independent portfolio project, not affiliated with YeNo.",
+  "description": "PULSE: Real-Time Prediction Market Trading Terminal. React + TypeScript client, TypeScript exchange engine, Node/PostgreSQL server.",
   "type": "module",
   "engines": {
     "node": ">=22.22.0"

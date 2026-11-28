@@ -1,6 +1,6 @@
 # Performance
 
-The role description puts speed first, so every claim here links to a measurement file in [`measurements/`](measurements). Numbers are from one machine (Windows 11, Node 24, Chromium 1255 via Playwright) and will vary on others.
+Every claim here links to a measurement file in [`measurements/`](measurements). Numbers are from one machine (Windows 11, Node 24, Chromium 1255 via Playwright) and will vary on others.
 
 ## Techniques
 

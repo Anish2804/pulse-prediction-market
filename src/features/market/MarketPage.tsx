@@ -295,7 +295,6 @@ function RulesAndFees({ market }: { market: Market }) {
           )}
         </li>
       </ul>
-      <p className="text-xs text-faint">Fee formula and rates mirror YeNo’s published schedule; PULSE is an independent simulation.</p>
     </div>
   );
 }
