@@ -1,4 +1,5 @@
 import { useId, useMemo, useRef, useState } from 'react';
+import { Link } from 'react-router';
 import clsx from 'clsx';
 import { FEE_SCHEDULE } from '@/engine/fees';
 import { MICRO_PER_USDC, type Micro } from '@/engine/money';
@@ -118,14 +119,21 @@ export function TradeTicket({ market, initialOutcome = 'YES', initialSide = 'BUY
         takerBps: rates.takerBps,
         makerBps: rates.makerBps,
         available: held ?? 0,
-        ...(cash !== undefined ? { cashMicro: cash } : {}),
+        ...(typeof cash === 'number' ? { cashMicro: cash } : {}),
       }),
     [book, outcome, side, kind, parsedPrice, guard, parsedShares, parsedAmount, rates, held, cash],
   );
 
   const open = market.status === 'OPEN';
   const offline = conn.state !== 'online';
-  const blocked = !open ? 'Trading is closed for this market.' : offline ? 'Reconnecting to the exchange. Trading is paused.' : undefined;
+  const signedOut = cash === null; // server mode, not signed in
+  const blocked = !open
+    ? 'Trading is closed for this market.'
+    : offline
+      ? 'Reconnecting to the exchange. Trading is paused.'
+      : signedOut
+        ? 'Sign in with your wallet to trade.'
+        : undefined;
   const errors = blocked ? [blocked] : quote.errors;
   const canSubmit = !blocked && errors.length === 0 && !place.isPending;
   const label = outcome === 'YES' ? market.yesLabel : market.noLabel;
@@ -225,7 +233,7 @@ export function TradeTicket({ market, initialOutcome = 'YES', initialSide = 'BUY
       >
         {kind === 'MARKET' && side === 'BUY' ? (
           <div>
-            <Field label="Amount" hint={cash !== undefined ? `Balance ${formatUsd(cash)}` : undefined} id={`${formId}-amount`}>
+            <Field label="Amount" hint={typeof cash === 'number' ? `Balance ${formatUsd(cash)}` : undefined} id={`${formId}-amount`}>
               <div className="relative">
                 <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted">$</span>
                 <input
@@ -286,7 +294,12 @@ export function TradeTicket({ market, initialOutcome = 'YES', initialSide = 'BUY
           )}
         </div>
 
-        <Button type="submit" size="lg" variant={outcome === 'YES' ? 'yes' : 'no'} className="w-full" disabled={!canSubmit} loading={place.isPending}>
+        {signedOut && (
+          <Link to="/wallet" className="flex h-12 w-full items-center justify-center rounded-lg bg-accent-strong font-semibold text-white hover:bg-[#6240e0]">
+            Sign in to trade
+          </Link>
+        )}
+        <Button type="submit" size="lg" variant={outcome === 'YES' ? 'yes' : 'no'} className={clsx('w-full', signedOut && 'hidden')} disabled={!canSubmit} loading={place.isPending}>
           {side === 'BUY' ? 'Buy' : 'Sell'} {label}
           {kind === 'MARKET' && side === 'BUY' && parsedAmount ? ` · ${formatUsd(parsedAmount)}` : ''}
         </Button>

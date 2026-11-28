@@ -49,15 +49,28 @@ export function useHistory(marketId: string | undefined, range: CandleRange) {
   });
 }
 
-/** Portfolio is pushed over the `account` channel; the query only provides the first load. */
+/**
+ * Portfolio is pushed over the `account` channel; the query only provides the first load.
+ * `null` = signed out (server mode). Selectors only ever see a real snapshot.
+ */
 export function usePortfolio<T = PortfolioSnapshot>(select?: (p: PortfolioSnapshot) => T) {
   useChannel('account');
   return useQuery({
     queryKey: qk.portfolio,
-    queryFn: () => rpc().rpc('getPortfolio'),
+    queryFn: async (): Promise<PortfolioSnapshot | null> => {
+      const c = rpc();
+      if (c.info.mode === 'server' && !c.info.accountId) return null;
+      return c.rpc('getPortfolio');
+    },
     staleTime: Number.POSITIVE_INFINITY,
-    ...(select ? { select } : {}),
+    select: (p: PortfolioSnapshot | null): T | null => (p === null ? null : select ? select(p) : (p as unknown as T)),
   });
+}
+
+/** Whether this connection can trade (always in demo mode; after sign-in in server mode). */
+export function useSignedIn(): boolean {
+  const { data } = usePortfolio((p) => p.account.id);
+  return Boolean(data);
 }
 
 export function useLeaderboard(by: 'pnl' | 'volume') {
@@ -168,6 +181,18 @@ export function useCancelOrder() {
     },
     onSuccess: () => toast({ kind: 'info', title: 'Order cancelled', body: 'Reserved funds were returned to your balance.' }),
     onSettled: (_d, _e, id) => unmark(id),
+  });
+}
+
+export function useReplaceOrder() {
+  return useMutation({
+    mutationFn: (v: { orderId: string; clientOrderId: string; price?: number; shares?: number }) => rpc().rpc('replaceOrder', v),
+    onSuccess: ({ placed }) => {
+      if (placed.duplicate) return;
+      const o = placed.order;
+      toast({ kind: 'success', title: 'Order replaced', body: o.status === 'FILLED' ? `New order filled: ${o.filledShares} ${o.outcome}` : `Now ${o.side === 'BUY' ? 'buying' : 'selling'} ${o.shares - o.filledShares} ${o.outcome} @ ${o.price}¢` });
+    },
+    onError: (e) => toast({ kind: 'error', title: 'Replace failed', body: `${describeError(e)} Your original order is unchanged.` }),
   });
 }
 

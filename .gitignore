@@ -13,3 +13,4 @@ test-results
 lighthouse-*.html
 dist-server
 .pglite
+dist-servermode

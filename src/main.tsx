@@ -6,6 +6,7 @@ import { create } from 'zustand';
 import '@fontsource-variable/inter';
 import './styles.css';
 import { createRuntime, type Runtime } from '@/client/runtime';
+import { getServerUrl } from '@/client/mode';
 import { createRouter } from '@/app/routes';
 import { startVitals } from '@/ui/vitals';
 import { Button, ErrorBoundary } from '@/ui/primitives';
@@ -23,6 +24,7 @@ type LockState = 'waiting' | 'owner' | 'other-tab' | 'taken';
 const LOCK = 'pulse-exchange-owner';
 const useLock = create<{ state: LockState }>(() => ({ state: 'waiting' }));
 let runtime: Runtime | undefined;
+let serverTransport: Runtime['transport'] | undefined;
 
 function acquire(steal: boolean) {
   if (!('locks' in navigator)) {
@@ -62,7 +64,7 @@ function App() {
     );
   }
   if (state === 'waiting') return <Splash />;
-  runtime ??= createRuntime();
+  runtime ??= createRuntime(serverTransport);
   return <Shell runtime={runtime} />;
 }
 
@@ -85,7 +87,16 @@ function Splash() {
   );
 }
 
-acquire(false);
+// Server mode: connect to the shared exchange. The socket code (and its validator) is a separate
+// chunk that demo builds never download. No tab lock: there is no local exchange to protect.
+const serverUrl = getServerUrl();
+if (serverUrl) {
+  const { createWebSocketTransport } = await import('@/client/wsTransport');
+  serverTransport = createWebSocketTransport(serverUrl);
+  useLock.setState({ state: 'owner' });
+} else {
+  acquire(false);
+}
 startVitals();
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

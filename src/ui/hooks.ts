@@ -71,7 +71,7 @@ export function useHotkeys(map: Record<string, (e: KeyboardEvent) => void>, enab
 
 // ── Settings (per-viewer conveniences, persisted when storage is available) ──────────────
 
-const safeStorage: StateStorage = {
+export const safeStorage: StateStorage = {
   getItem: (k) => {
     try {
       return localStorage.getItem(k);

@@ -113,7 +113,9 @@ export const MarketCard = memo(function MarketCard({ market, variant = 'grid' }:
       )}
 
       <div className="flex items-center justify-between text-[11px] text-faint">
-        <span className="tabular">{formatVolume(t?.volumeMicro ?? 0)} vol</span>
+        <span className="tabular">
+          {formatVolume(t?.volumeMicro ?? 0)} vol · {formatVolume(t?.depthMicro ?? 0)} liq
+        </span>
         {market.tags.includes('Trending') && <span className="text-accent-fg">Trending</span>}
       </div>
     </article>

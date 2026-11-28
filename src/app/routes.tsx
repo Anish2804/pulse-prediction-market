@@ -10,6 +10,7 @@ const PortfolioPage = lazy(() => import('@/features/portfolio/PortfolioPage'));
 const LeaderboardPage = lazy(() => import('@/features/leaderboard/LeaderboardPage'));
 const WalletPage = lazy(() => import('@/features/wallet/WalletPage'));
 const AboutPage = lazy(() => import('@/features/about/AboutPage'));
+const SettingsPage = lazy(() => import('@/features/settings/SettingsPage'));
 const LivePage = lazy(() => import('@/features/markets/LivePages').then((m) => ({ default: m.LivePage })));
 const UpDownPage = lazy(() => import('@/features/markets/LivePages').then((m) => ({ default: m.UpDownPage })));
 
@@ -43,6 +44,7 @@ export function createRouter(basename: string) {
           { path: 'leaderboard', element: <LeaderboardPage /> },
           { path: 'wallet', element: <WalletPage /> },
           { path: 'about', element: <AboutPage /> },
+          { path: 'settings', element: <SettingsPage /> },
           { path: '*', element: <NotFound /> },
         ],
       },

@@ -2,6 +2,8 @@ import { Suspense, useEffect, useState } from 'react';
 import { Link, NavLink, Outlet, ScrollRestoration, useLocation, useNavigate } from 'react-router';
 import clsx from 'clsx';
 import { useChannel, useConnection } from '@/client/live';
+import { onRestingFill } from '@/client/runtime';
+import { toast } from '@/ui/toast';
 import { usePortfolio } from '@/client/queries';
 import { useWallet, watchWallets } from '@/features/wallet/wallet';
 import { QuickTradeDialog } from '@/features/markets/MarketCard';
@@ -28,6 +30,19 @@ export function Layout() {
   // Prices are needed on every page (headers, cards, tickets), so the ticker stream is app-wide.
   // Subscribing only from the home page froze market-page prices after navigating away from it.
   useChannel('ticker');
+
+  // Resting limit orders fill while you're on another page: tell the trader (polite live region).
+  useEffect(
+    () =>
+      onRestingFill(({ order: o, newlyFilled }) =>
+        toast({
+          kind: o.status === 'FILLED' ? 'success' : 'info',
+          title: o.status === 'FILLED' ? 'Limit order filled' : 'Limit order partially filled',
+          body: `${o.side === 'BUY' ? 'Bought' : 'Sold'} ${newlyFilled} ${o.outcome} @ ${o.price}¢ · ${o.filledShares}/${o.shares} filled`,
+        }),
+      ),
+    [],
+  );
 
   useEffect(() => {
     const off = watchWallets();
@@ -74,9 +89,10 @@ export function Layout() {
 }
 
 function SimBanner() {
+  const { mode } = useConnection();
   return (
     <div className="border-b border-warn/20 bg-warn/[0.07] px-4 py-1.5 text-center text-[11px] text-warn">
-      Simulated exchange with demo USDC · no real money · bots provide liquidity.{' '}
+      {mode === 'server' ? 'Shared PULSE server · multi-user · demo USDC, no real money · bots add liquidity.' : 'Demo mode: the exchange runs in your browser · demo USDC, no real money · bots provide liquidity.'}{' '}
       <Link to="/about" className="font-semibold underline underline-offset-2">
         About this demo
       </Link>
@@ -111,14 +127,18 @@ function Navbar() {
         </nav>
         <div className="ml-auto flex items-center gap-2">
           <ConnectionDot />
-          <Link to="/portfolio" className="hidden text-right sm:block" aria-label={`Portfolio: ${value !== undefined ? formatUsd(value) : 'loading'}, cash ${cash !== undefined ? formatUsd(cash) : ''}`}>
-            <span className="block text-[10px] uppercase tracking-wide text-faint">Portfolio</span>
-            <span className="tabular block text-sm font-semibold">{value !== undefined ? formatUsd(value) : '—'}</span>
-          </Link>
-          <Link to="/portfolio" className="hidden rounded-lg bg-surface-2 px-3 py-1.5 text-right sm:block" aria-hidden="true" tabIndex={-1}>
-            <span className="block text-[10px] uppercase tracking-wide text-faint">Cash</span>
-            <span className="tabular block text-sm font-semibold text-yes">{cash !== undefined ? formatUsd(cash) : '—'}</span>
-          </Link>
+          {typeof value === 'number' && typeof cash === 'number' && (
+            <>
+              <Link to="/portfolio" className="hidden text-right sm:block" aria-label={`Portfolio ${formatUsd(value)}, cash ${formatUsd(cash)}`}>
+                <span className="block text-[10px] uppercase tracking-wide text-faint">Portfolio</span>
+                <span className="tabular block text-sm font-semibold">{formatUsd(value)}</span>
+              </Link>
+              <Link to="/portfolio" className="hidden rounded-lg bg-surface-2 px-3 py-1.5 text-right sm:block" aria-hidden="true" tabIndex={-1}>
+                <span className="block text-[10px] uppercase tracking-wide text-faint">Cash</span>
+                <span className="tabular block text-sm font-semibold text-yes">{formatUsd(cash)}</span>
+              </Link>
+            </>
+          )}
           <NavLink to="/wallet" aria-label={account ? `Wallet ${shortAddress(account.address)}${session ? ', signed in' : ''}` : 'Connect wallet'} className={({ isActive }) => clsx('flex h-9 items-center gap-2 rounded-lg border px-3 text-sm font-semibold', isActive ? 'border-accent' : 'border-line hover:border-line-strong')}>
             <IconWallet className="size-4" />
             <span className="hidden sm:inline">{account ? shortAddress(account.address) : 'Connect'}</span>
@@ -149,7 +169,11 @@ function ConnectionBanner() {
   if (c.state === 'online' || c.state === 'connecting') return null;
   return (
     <div role="status" className={clsx('px-4 py-2 text-center text-sm font-medium', c.state === 'offline' ? 'bg-no/15 text-no' : 'bg-warn/15 text-warn')}>
-      {c.state === 'offline' ? 'Connection lost. Prices may be stale and trading is paused. Reconnecting restores everything from a fresh snapshot.' : 'Reconnected. Resyncing from a fresh snapshot…'}
+      {c.state === 'offline'
+        ? c.mode === 'server'
+          ? 'Connection to the PULSE server lost. Prices may be stale and trading is paused. Reconnecting automatically…'
+          : 'Connection lost. Prices may be stale and trading is paused. Reconnecting restores everything from a fresh snapshot.'
+        : 'Reconnected. Resyncing from a fresh snapshot…'}
     </div>
   );
 }
@@ -174,6 +198,9 @@ function Footer({ onShortcuts }: { onShortcuts: () => void }) {
       <div className="flex gap-4">
         <Link to="/about" className="hover:text-text">
           About & architecture
+        </Link>
+        <Link to="/settings" className="hover:text-text">
+          Settings
         </Link>
         <button type="button" onClick={onShortcuts} className="hover:text-text">
           Keyboard shortcuts <Kbd>?</Kbd>

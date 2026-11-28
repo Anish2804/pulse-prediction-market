@@ -13,6 +13,8 @@ import { formatAvgCents, formatClock, formatDateTime, formatPnl, formatShares, f
 import { useMediaQuery, useServerNow } from '@/ui/hooks';
 import { IconArrowLeft } from '@/ui/icons';
 import { ReceiptButton } from '@/features/wallet/ReceiptButton';
+import { useRecent } from '@/features/markets/recent';
+import { DepthChart } from './DepthChart';
 
 // The chart library is the heaviest dependency; load it only when a market page is opened.
 const PriceChart = lazy(() => import('./PriceChart'));
@@ -43,6 +45,8 @@ export default function MarketPage() {
 
 function MarketView({ market }: { market: Market }) {
   const ticker = useTicker(market.id);
+  const visit = useRecent((s) => s.visit);
+  useEffect(() => visit(market.id), [market.id, visit]);
   const [preset, setPreset] = useState<{ price: number; outcome: Outcome; side: Side; nonce: number }>();
   const onPick = useCallback((p: { price: number; outcome: Outcome; side: Side }) => setPreset({ ...p, nonce: Date.now() }), []);
   const status = ticker?.status ?? market.status;
@@ -72,20 +76,9 @@ function MarketView({ market }: { market: Market }) {
               <Probability price={ticker?.price} />
             </p>
           </div>
-          <dl className="hidden gap-5 text-sm sm:flex">
-            <div>
-              <dt className="text-xs text-muted">24h</dt>
-              <dd>
-                <Change cents={ticker?.change ?? 0} />
-              </dd>
-            </div>
-            <div>
-              <dt className="text-xs text-muted">Volume</dt>
-              <dd className="tabular font-semibold">{formatVolume(ticker?.volumeMicro ?? 0)}</dd>
-            </div>
-          </dl>
         </div>
       </header>
+      <MarketStats market={market} />
 
       {status !== 'OPEN' && <OutcomeBanner market={market} />}
 
@@ -107,6 +100,9 @@ function MarketView({ market }: { market: Market }) {
               <TradeTicket market={market} limitPreset={preset} />
             </ErrorBoundary>
           )}
+          <ErrorBoundary label="Depth chart">
+            <DepthChart market={market} />
+          </ErrorBoundary>
           <div className="grid gap-4 md:grid-cols-2">
             <ErrorBoundary label="Order book">
               <OrderBook market={market} onPickPrice={onPick} />
@@ -131,6 +127,32 @@ function MarketView({ market }: { market: Market }) {
         )}
       </div>
     </div>
+  );
+}
+
+/** Key market figures: price movement, volume, liquidity near the touch, open interest, trades. */
+function MarketStats({ market }: { market: Market }) {
+  const ticker = useTicker(market.id);
+  const { data } = useMarket(market.id);
+  const summary = data?.summary;
+  const spread = ticker?.bid !== undefined && ticker.ask !== undefined ? ticker.ask - ticker.bid : undefined;
+  const items: [string, React.ReactNode][] = [
+    ['24h change', <Change key="c" cents={ticker?.change ?? 0} />],
+    ['Volume', formatVolume(ticker?.volumeMicro ?? 0)],
+    ['Liquidity ±5¢', formatVolume(ticker?.depthMicro ?? 0)],
+    ['Spread', spread !== undefined ? `${spread}¢` : '—'],
+    ['Open interest', summary ? `${summary.openInterestShares.toLocaleString('en-US')} pairs` : '—'],
+    ['Trades', summary ? summary.tradeCount.toLocaleString('en-US') : '—'],
+  ];
+  return (
+    <dl className="mb-5 grid grid-cols-3 gap-px overflow-hidden rounded-xl border border-line bg-line text-sm sm:grid-cols-6">
+      {items.map(([k, v]) => (
+        <div key={k} className="bg-surface px-3 py-2">
+          <dt className="text-[11px] text-muted">{k}</dt>
+          <dd className="tabular font-semibold">{v}</dd>
+        </div>
+      ))}
+    </dl>
   );
 }
 

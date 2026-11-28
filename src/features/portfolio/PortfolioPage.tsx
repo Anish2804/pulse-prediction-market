@@ -1,36 +1,59 @@
 import { memo, useEffect, useMemo, useState } from 'react';
-import { Link, useSearchParams } from 'react-router';
+import { Link, useLocation, useSearchParams } from 'react-router';
 import clsx from 'clsx';
 import type { Activity, Order } from '@/engine/types';
 import type { PortfolioSnapshot, PositionView } from '@/server/protocol';
-import { useCancelAll, useCancelOrder, useDeposit, usePending, usePlaceOrder, usePortfolio, newClientOrderId } from '@/client/queries';
+import { useCancelAll, useCancelOrder, useDeposit, usePending, usePlaceOrder, usePortfolio, useReplaceOrder, newClientOrderId } from '@/client/queries';
 import { MICRO_PER_USDC } from '@/engine/money';
 import { Badge, Button, Dialog, EmptyState, ErrorState, LoadingBlock, Segmented } from '@/ui/primitives';
 import { formatAvgCents, formatDateTime, formatPnl, formatRelative, formatShares, formatUsd } from '@/ui/format';
-import { IconPortfolio } from '@/ui/icons';
+import { IconPortfolio, IconWallet } from '@/ui/icons';
 import { ReceiptButton } from '@/features/wallet/ReceiptButton';
 
-type Tab = 'open' | 'active' | 'closed' | 'activity';
+type Tab = 'open' | 'active' | 'closed' | 'history' | 'activity';
 
 /**
  * Portfolio sections:
  *   Overview · Open (resting limit orders) · Active (matched shares, live P&L, Exit) · Closed · Activity
  * Everything here is pushed over the `account` channel, so fills and P&L update without polling.
  */
+const TABS: Tab[] = ['open', 'active', 'closed', 'history', 'activity'];
+
 export default function PortfolioPage() {
   const [params, setParams] = useSearchParams();
-  const tab = (params.get('tab') as Tab) ?? 'active';
+  const { pathname } = useLocation();
+  const requested = params.get('tab') as Tab | null;
+  // /activity is a deep link into the Activity tab.
+  const tab: Tab = requested && TABS.includes(requested) ? requested : pathname.endsWith('/activity') ? 'activity' : 'active';
   const { data, isPending, isError, refetch } = usePortfolio();
   useEffect(() => {
     document.title = 'Portfolio · PULSE';
   }, []);
 
   if (isPending) return <div className="mx-auto max-w-6xl px-4 pt-6"><LoadingBlock rows={6} label="Loading portfolio" /></div>;
-  if (isError || !data) return <ErrorState title="Couldn't load your portfolio" onRetry={() => void refetch()} />;
+  if (isError) return <ErrorState title="Couldn't load your portfolio" onRetry={() => void refetch()} />;
+  if (!data) {
+    return (
+      <div className="mx-auto max-w-lg px-4 pt-10">
+        <div className="card">
+          <EmptyState
+            icon={<IconWallet className="size-6" />}
+            title="Sign in to see your portfolio"
+            body="This PULSE server is shared by many traders. Sign in with a Solana wallet to get a demo account and start trading."
+            action={
+              <Link to="/wallet" className="inline-flex h-10 items-center rounded-lg bg-accent-strong px-4 text-sm font-semibold text-white hover:bg-[#6240e0]">
+                Sign in
+              </Link>
+            }
+          />
+        </div>
+      </div>
+    );
+  }
 
   const active = data.positions.filter((p) => p.bucket === 'ACTIVE');
   const closed = data.positions.filter((p) => p.bucket === 'CLOSED');
-  const counts: Record<Tab, number> = { open: data.openOrders.length, active: active.length, closed: closed.length, activity: data.activity.length };
+  const counts: Record<Tab, number> = { open: data.openOrders.length, active: active.length, closed: closed.length, history: data.orderHistory.length, activity: data.activity.length };
 
   return (
     <div className="mx-auto max-w-6xl px-4 pb-24 pt-5">
@@ -42,7 +65,7 @@ export default function PortfolioPage() {
           label="Portfolio sections"
           value={tab}
           onChange={(v) => setParams({ tab: v }, { replace: true })}
-          options={(['open', 'active', 'closed', 'activity'] as Tab[]).map((t) => ({
+          options={TABS.map((t) => ({
             value: t,
             label: (
               <span>
@@ -57,6 +80,7 @@ export default function PortfolioPage() {
         {tab === 'open' && <OpenOrders orders={data.openOrders} positions={data.positions} />}
         {tab === 'active' && <ActivePositions positions={active} />}
         {tab === 'closed' && <ClosedPositions positions={closed} />}
+        {tab === 'history' && <OrderHistory orders={data.orderHistory} positions={data.positions} />}
         {tab === 'activity' && <ActivityFeed activity={data.activity} />}
       </div>
     </div>
@@ -150,6 +174,7 @@ function MarketLink({ slug, question }: { slug: string; question: string }) {
 function OpenOrders({ orders, positions }: { orders: Order[]; positions: PositionView[] }) {
   const cancel = useCancelOrder();
   const pending = usePending((s) => s.pending);
+  const [editing, setEditing] = useState<Order | null>(null);
   const names = useMemo(() => new Map(positions.map((p) => [p.marketId, p])), [positions]);
   const submitting = Object.values(pending).filter((p) => p.state === 'submitting');
   if (!orders.length && !submitting.length) {
@@ -169,14 +194,68 @@ function OpenOrders({ orders, positions }: { orders: Order[]; positions: Positio
       {orders.map((o) => {
         const pos = names.get(o.marketId);
         return (
-          <OrderRow key={o.id} o={o} question={pos?.question ?? o.marketId} slug={pos?.slug ?? ''} cancelling={Boolean(pending[`cancel:${o.id}`])} onCancel={() => cancel.mutate(o.id)} />
+          <OrderRow key={o.id} o={o} question={pos?.question ?? o.marketId} slug={pos?.slug ?? ''} cancelling={Boolean(pending[`cancel:${o.id}`])} onCancel={() => cancel.mutate(o.id)} onEdit={() => setEditing(o)} />
         );
       })}
+      <EditOrderDialog order={editing} onClose={() => setEditing(null)} />
     </Table>
   );
 }
 
-const OrderRow = memo(function OrderRow({ o, question, slug, cancelling, onCancel }: { o: Order; question: string; slug: string; cancelling: boolean; onCancel: () => void }) {
+/**
+ * Cancel/replace in one atomic exchange command: if the new order is rejected, the original
+ * stays exactly where it was (including its place in the queue).
+ */
+function EditOrderDialog({ order, onClose }: { order: Order | null; onClose: () => void }) {
+  const replace = useReplaceOrder();
+  const [price, setPrice] = useState('');
+  const [shares, setShares] = useState('');
+  const key = useMemo(() => (order ? newClientOrderId() : ''), [order]);
+  const [seen, setSeen] = useState<string | null>(null);
+  if (order && order.id !== seen) {
+    setSeen(order.id);
+    setPrice(String(order.price));
+    setShares(String(order.shares - order.filledShares));
+  }
+  if (!order) return <Dialog open={false} onClose={onClose} title="Edit order">{null}</Dialog>;
+  const p = Number(price);
+  const n = Number(shares);
+  const valid = Number.isInteger(p) && p >= 1 && p <= 99 && Number.isInteger(n) && n > 0;
+  const unchanged = p === order.price && n === order.shares - order.filledShares;
+  return (
+    <Dialog open onClose={onClose} title="Edit order" description={`${order.side === 'BUY' ? 'Buy' : 'Sell'} ${order.outcome} · ${order.filledShares} of ${order.shares} filled`}>
+      <form
+        className="space-y-4"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (!valid || unchanged) return;
+          replace.mutate({ orderId: order.id, clientOrderId: key, price: p, shares: n }, { onSuccess: onClose });
+        }}
+      >
+        <div className="grid grid-cols-2 gap-3">
+          <label className="text-xs font-semibold text-muted">
+            Price (¢)
+            <input inputMode="numeric" value={price} onChange={(e) => setPrice(e.target.value.replace(/\D/g, '').slice(0, 2))} className="tabular mt-1 h-10 w-full rounded-lg border border-line bg-surface-2 px-3 text-base text-text outline-none focus:border-accent" />
+          </label>
+          <label className="text-xs font-semibold text-muted">
+            Remaining shares
+            <input inputMode="numeric" value={shares} onChange={(e) => setShares(e.target.value.replace(/\D/g, '').slice(0, 6))} className="tabular mt-1 h-10 w-full rounded-lg border border-line bg-surface-2 px-3 text-base text-text outline-none focus:border-accent" />
+          </label>
+        </div>
+        <p className="text-xs text-muted">The replacement is a new order: it gets new time priority and may fill immediately if it crosses the book. If it is rejected, your original order is kept unchanged.</p>
+        {!valid && <p role="alert" className="text-xs text-warn">Price must be 1–99¢ and shares a whole number above zero.</p>}
+        <div className="grid grid-cols-2 gap-2">
+          <Button onClick={onClose}>Keep as is</Button>
+          <Button type="submit" variant="primary" disabled={!valid || unchanged} loading={replace.isPending}>
+            Replace order
+          </Button>
+        </div>
+      </form>
+    </Dialog>
+  );
+}
+
+const OrderRow = memo(function OrderRow({ o, question, slug, cancelling, onCancel, onEdit }: { o: Order; question: string; slug: string; cancelling: boolean; onCancel: () => void; onEdit: () => void }) {
   return (
     <tr className="cv-auto">
       <td className="max-w-xs px-4 py-3">
@@ -191,7 +270,10 @@ const OrderRow = memo(function OrderRow({ o, question, slug, cancelling, onCance
       </td>
       <td className="tabular px-4 py-3 text-right">{o.price}¢</td>
       <td className="tabular px-4 py-3 text-right text-muted">{o.side === 'BUY' ? formatUsd(o.reservedMicro) : `${formatShares(o.shares - o.filledShares)} sh`}</td>
-      <td className="px-4 py-3 text-right">
+      <td className="whitespace-nowrap px-4 py-3 text-right">
+        <Button size="sm" variant="ghost" onClick={onEdit} aria-label={`Edit order: ${o.side} ${o.outcome} at ${o.price} cents`}>
+          Edit
+        </Button>{' '}
         <Button size="sm" variant="danger" loading={cancelling} onClick={onCancel} aria-label={`Cancel order: ${o.side} ${o.outcome} at ${o.price} cents`}>
           Cancel
         </Button>
@@ -202,6 +284,7 @@ const OrderRow = memo(function OrderRow({ o, question, slug, cancelling, onCance
 
 function ActivePositions({ positions }: { positions: PositionView[] }) {
   const [exiting, setExiting] = useState<PositionView | null>(null);
+  const [detail, setDetail] = useState<PositionView | null>(null);
   if (!positions.length) {
     return (
       <EmptyState
@@ -220,15 +303,16 @@ function ActivePositions({ positions }: { positions: PositionView[] }) {
     <>
       <Table caption="Active positions" head={['Market', 'Outcome', 'Shares', 'Avg → Mark', 'Value', 'P&L', '']}>
         {positions.map((p) => (
-          <PositionRow key={`${p.marketId}|${p.outcome}`} p={p} onExit={() => setExiting(p)} />
+          <PositionRow key={`${p.marketId}|${p.outcome}`} p={p} onExit={() => setExiting(p)} onDetails={() => setDetail(p)} />
         ))}
       </Table>
       <ExitDialog position={exiting} onClose={() => setExiting(null)} />
+      <PositionDetail position={detail} onClose={() => setDetail(null)} />
     </>
   );
 }
 
-const PositionRow = memo(function PositionRow({ p, onExit }: { p: PositionView; onExit: () => void }) {
+const PositionRow = memo(function PositionRow({ p, onExit, onDetails }: { p: PositionView; onExit: () => void; onDetails: () => void }) {
   const pnl = p.unrealizedPnlMicro;
   const pct = p.costMicro > 0 ? (pnl / p.costMicro) * 100 : 0;
   return (
@@ -249,7 +333,10 @@ const PositionRow = memo(function PositionRow({ p, onExit }: { p: PositionView; 
       <td className={clsx('tabular px-4 py-3 text-right font-semibold', pnl >= 0 ? 'text-yes' : 'text-no')}>
         {formatPnl(pnl)} <span className="block text-[11px] font-normal">{pct >= 0 ? '+' : ''}{pct.toFixed(1)}%</span>
       </td>
-      <td className="px-4 py-3 text-right">
+      <td className="whitespace-nowrap px-4 py-3 text-right">
+        <Button size="sm" variant="ghost" onClick={onDetails} aria-label={`Details for ${p.outcomeLabel} position in ${p.question}`}>
+          Details
+        </Button>{' '}
         <Button size="sm" onClick={onExit} disabled={p.marketStatus !== 'OPEN' || p.shares === 0} aria-label={`Exit ${p.outcomeLabel} position in ${p.question}`}>
           Exit
         </Button>
@@ -295,6 +382,92 @@ function ExitDialog({ position: p, onClose }: { position: PositionView | null; o
         </Button>
       </div>
     </Dialog>
+  );
+}
+
+/** Everything about one position: cost basis, marks, both kinds of P&L, fees, and its fills. */
+function PositionDetail({ position: p, onClose }: { position: PositionView | null; onClose: () => void }) {
+  const { data: activity } = usePortfolio((s) => s.activity);
+  if (!p) return <Dialog open={false} onClose={onClose} title="Position">{null}</Dialog>;
+  const fills = (activity ?? []).filter((a) => a.marketId === p.marketId && (a.kind === 'ORDER_FILLED' || a.kind === 'ORDER_PARTIAL') && a.text.includes(` ${p.outcome} `));
+  const rows: [string, string, string?][] = [
+    ['Shares held', formatShares(p.heldShares)],
+    ['Reserved by sell orders', formatShares(p.lockedShares)],
+    ['Average entry', formatAvgCents(p.avgPriceCents)],
+    ['Cost basis', formatUsd(p.costMicro)],
+    ['Mark price', `${p.markPrice}¢`, 'Midpoint when the spread is ≤ 10¢, otherwise the last trade'],
+    ['Market value', formatUsd(p.valueMicro)],
+    ['Unrealized P&L', formatPnl(p.unrealizedPnlMicro)],
+    ['Realized P&L (incl. fees)', formatPnl(p.realizedPnlMicro)],
+    ['Fees paid', formatUsd(p.feesPaidMicro)],
+    ['Payout if correct', formatUsd(p.heldShares * 1_000_000)],
+  ];
+  return (
+    <Dialog open onClose={onClose} title={`${p.outcomeLabel} position`} description={p.question} wide>
+      <dl className="grid gap-x-6 gap-y-2 text-sm sm:grid-cols-2">
+        {rows.map(([k, v, title]) => (
+          <div key={k} className="flex justify-between gap-3 border-b border-line/60 py-1">
+            <dt className="text-muted" title={title}>
+              {k}
+            </dt>
+            <dd className="tabular font-medium">{v}</dd>
+          </div>
+        ))}
+      </dl>
+      <h3 className="mb-2 mt-5 text-xs font-semibold uppercase tracking-wide text-muted">Fills</h3>
+      {fills.length === 0 ? (
+        <p className="text-sm text-muted">No fills in recent activity.</p>
+      ) : (
+        <ul className="max-h-48 divide-y divide-line overflow-y-auto text-sm">
+          {fills.map((a) => (
+            <li key={a.id} className="flex justify-between gap-3 py-1.5">
+              <span className="text-muted">{a.text}</span>
+              <time className="tabular text-xs text-faint">{formatDateTime(a.ts)}</time>
+            </li>
+          ))}
+        </ul>
+      )}
+      {p.slug && (
+        <Link to={`/market/${p.slug}`} onClick={onClose} className="mt-4 inline-block text-sm font-semibold text-accent-fg hover:underline">
+          Open market →
+        </Link>
+      )}
+    </Dialog>
+  );
+}
+
+/** Finished orders (filled, cancelled, IOC remainders) with what actually executed. */
+function OrderHistory({ orders, positions }: { orders: Order[]; positions: PositionView[] }) {
+  const names = useMemo(() => new Map(positions.map((p) => [p.marketId, p])), [positions]);
+  if (!orders.length) return <EmptyState title="No order history yet" body="Filled and cancelled orders appear here with what executed and what it cost." />;
+  return (
+    <Table caption="Order history" head={['Market', 'Order', 'Type', 'Filled', 'Spent / fees', 'Status']}>
+      {orders.map((o) => {
+        const pos = names.get(o.marketId);
+        return (
+          <tr key={o.id} className="cv-auto">
+            <td className="max-w-xs px-4 py-3">
+              <MarketLink slug={pos?.slug ?? ''} question={pos?.question ?? o.marketId} />
+              <span className="text-[11px] text-faint">{formatDateTime(o.updatedAt)}</span>
+            </td>
+            <td className={clsx('px-4 py-3 text-right font-semibold', o.outcome === 'YES' ? 'text-yes' : 'text-no')}>
+              {o.side === 'BUY' ? 'Buy' : 'Sell'} {o.outcome === 'YES' ? 'Yes' : 'No'}
+            </td>
+            <td className="px-4 py-3 text-right text-muted">{o.type === 'LIMIT' ? `Limit ${o.price}¢` : 'Market'}</td>
+            <td className="tabular px-4 py-3 text-right">
+              {formatShares(o.filledShares)}
+              {o.type === 'LIMIT' && ` / ${formatShares(o.shares)}`}
+            </td>
+            <td className="tabular px-4 py-3 text-right text-muted">{formatUsd(o.spentMicro)}</td>
+            <td className="px-4 py-3 text-right">
+              <Badge tone={o.status === 'FILLED' ? 'yes' : o.filledShares > 0 ? 'info' : 'neutral'}>
+                {o.status === 'FILLED' ? 'Filled' : o.filledShares > 0 ? 'Partly filled' : (o.cancelReason ?? o.status).toLowerCase().replace('_', ' ')}
+              </Badge>
+            </td>
+          </tr>
+        );
+      })}
+    </Table>
   );
 }
 

@@ -10,6 +10,7 @@ import { IconSearch, IconX } from '@/ui/icons';
 import { useHotkeys } from '@/ui/hooks';
 import { formatVolume } from '@/ui/format';
 import { MarketCard, MarketCardSkeleton } from './MarketCard';
+import { RecentlyViewed } from './recent';
 
 type Sort = 'trending' | 'volume' | 'closing' | 'newest';
 const SORTS: { value: Sort; label: string }[] = [
@@ -101,6 +102,8 @@ export default function HomePage() {
           </div>
         </section>
       )}
+
+      {status === 'open' && !q && cat === 'All' && <RecentlyViewed />}
 
       <section aria-labelledby="markets-title">
         <h2 id="markets-title" className="sr-only">
@@ -203,22 +206,32 @@ export default function HomePage() {
 
 function Hero({ markets }: { markets: MarketSummary[] | undefined }) {
   const feed = useFeed();
-  const open = markets?.filter((m) => m.market.status === 'OPEN').length;
+  const open = markets?.filter((m) => m.market.status === 'OPEN');
+  const live = open?.filter((m) => m.market.kind !== 'EVENT').length;
   const volume = markets?.reduce((s, m) => s + m.ticker.volumeMicro, 0) ?? 0;
+  const liquidity = open?.reduce((s, m) => s + (getRegistry().ticker.get(m.market.id)?.depthMicro ?? m.ticker.depthMicro ?? 0), 0) ?? 0;
   return (
     <div className="mb-6 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
       <div>
         <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">Trade what happens next.</h1>
         <p className="mt-1 max-w-xl text-sm text-muted">YES/NO markets on a real-time order book. Every share pays $1 if it’s right. Simulated exchange with demo USDC.</p>
       </div>
-      <dl className="flex gap-6 text-sm">
+      <dl className="flex flex-wrap gap-x-6 gap-y-2 text-sm">
         <div>
           <dt className="text-xs text-muted">Open markets</dt>
-          <dd className="tabular text-lg font-semibold">{open ?? '—'}</dd>
+          <dd className="tabular text-lg font-semibold">{open?.length ?? '—'}</dd>
         </div>
         <div>
-          <dt className="text-xs text-muted">Session volume</dt>
+          <dt className="text-xs text-muted">Live now</dt>
+          <dd className="tabular text-lg font-semibold">{live ?? '—'}</dd>
+        </div>
+        <div>
+          <dt className="text-xs text-muted">Volume</dt>
           <dd className="tabular text-lg font-semibold">{formatVolume(volume)}</dd>
+        </div>
+        <div className="hidden sm:block">
+          <dt className="text-xs text-muted">Liquidity ±5¢</dt>
+          <dd className="tabular text-lg font-semibold">{formatVolume(liquidity)}</dd>
         </div>
         <div>
           <dt className="text-xs text-muted">Price feed</dt>

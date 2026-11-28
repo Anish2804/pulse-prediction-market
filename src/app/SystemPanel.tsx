@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
+import { Link } from 'react-router';
 import clsx from 'clsx';
 import { create } from 'zustand';
 import { getRuntime } from '@/client/runtime';
@@ -7,7 +8,6 @@ import { useConnection } from '@/client/live';
 import { useMarkets } from '@/client/queries';
 import type { Intensity } from '@/sim/simulator';
 import { Button, Dialog, Segmented } from '@/ui/primitives';
-import { useSettings } from '@/ui/hooks';
 import { useVitals } from '@/ui/vitals';
 import { toast } from '@/ui/toast';
 
@@ -42,7 +42,6 @@ function PanelBody() {
   const intensity: Intensity = chosen ?? stats.data?.intensity ?? 'normal';
   const fps = useFps();
   const vitals = useVitals((s) => s.metrics);
-  const settings = useSettings();
 
   return (
     <div className="grid gap-5 text-sm md:grid-cols-2">
@@ -139,21 +138,15 @@ function PanelBody() {
         <p className="mt-1 text-[10px] text-faint">ms except CLS. INP appears after you interact.</p>
       </section>
 
-      <section aria-labelledby="sys-settings">
-        <h3 id="sys-settings" className="mb-2 font-semibold">
-          Trading settings
-        </h3>
-        <label className="flex items-center justify-between gap-3">
-          <span>Confirm before placing orders</span>
-          <input type="checkbox" checked={settings.confirmOrders} onChange={(e) => settings.set('confirmOrders', e.target.checked)} className="size-4 accent-[var(--color-accent)]" />
-        </label>
-        <label className="mt-3 block" htmlFor="sys-slip">
-          Market order slippage limit: <span className="tabular font-semibold">{settings.slippageCents}¢</span>
-        </label>
-        <input id="sys-slip" type="range" min={1} max={10} value={settings.slippageCents} onChange={(e) => settings.set('slippageCents', Number(e.target.value))} className="w-full accent-[var(--color-accent)]" />
-      </section>
+      <p className="text-xs text-muted md:col-span-2">
+        Trading preferences (confirmations, slippage) live in{' '}
+        <Link to="/settings" className="font-semibold text-accent-fg underline underline-offset-2">
+          Settings
+        </Link>
+        .
+      </p>
 
-      <DemoControls />
+      {conn.mode !== 'server' && <DemoControls />}
     </div>
   );
 }

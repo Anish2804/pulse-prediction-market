@@ -20,13 +20,38 @@ export default defineConfig({
     screenshot: 'only-on-failure',
   },
   projects: [
-    { name: 'desktop', use: { ...devices['Desktop Chrome'], viewport: { width: 1366, height: 900 } }, testIgnore: /mobile\.spec\.ts/ },
+    { name: 'desktop', use: { ...devices['Desktop Chrome'], viewport: { width: 1366, height: 900 } }, testIgnore: /(mobile|multiuser)\.spec\.ts/ },
     { name: 'mobile', use: { ...devices['Pixel 7'] }, testMatch: /mobile\.spec\.ts/ },
+    // Server mode: real Node server + PostgreSQL (embedded) + a client build pointed at it.
+    { name: 'multiuser', use: { ...devices['Desktop Chrome'], baseURL: 'http://localhost:4174' }, testMatch: /multiuser\.spec\.ts/ },
   ],
-  webServer: {
-    command: 'npm run build && npm run preview',
-    url: 'http://localhost:4173',
-    reuseExistingServer: !process.env.CI,
-    timeout: 180_000,
-  },
+  webServer: [
+    {
+      command: 'npm run build && npm run preview',
+      url: 'http://localhost:4173',
+      reuseExistingServer: !process.env.CI,
+      timeout: 180_000,
+    },
+    {
+      command: 'npm run build:server && node dist-server/main.js',
+      url: 'http://localhost:8788/healthz',
+      reuseExistingServer: !process.env.CI,
+      timeout: 120_000,
+      env: {
+        PORT: '8788',
+        DATABASE_URL: process.env.DATABASE_URL_E2E ?? 'pglite:memory',
+        PULSE_FEED: 'sim',
+        PULSE_ALLOWED_ORIGINS: 'http://localhost:4174',
+        PULSE_VERIFY_RECEIPTS: '0',
+        LOG_LEVEL: 'warn',
+      },
+    },
+    {
+      command: 'npx vite build --outDir dist-servermode && node scripts/serve-static.mjs dist-servermode 4174',
+      url: 'http://localhost:4174',
+      reuseExistingServer: !process.env.CI,
+      timeout: 180_000,
+      env: { VITE_PULSE_SERVER_URL: 'ws://localhost:8788/ws' },
+    },
+  ],
 });

@@ -113,6 +113,8 @@ export const useWallet = create<WalletState>((set, get) => ({
       if (!out) throw new Error('No signature returned.');
       const session = await client.rpc('authVerify', { address: account.address, message: challenge.message, signature: Array.from(out.signature) });
       writeSession(session);
+      getRuntime().transport.setAuthToken?.(session.token); // re-bind after any reconnect
+      void getRuntime().queryClient.invalidateQueries();
       set({ session, status: 'connected' });
     } catch (e) {
       set({ status: 'connected', error: friendly(e, 'Signing was cancelled.') });
@@ -123,6 +125,7 @@ export const useWallet = create<WalletState>((set, get) => ({
     const { wallet, session } = get();
     if (session) void getRuntime().client.rpc('authLogout', { token: session.token }).catch(() => undefined);
     writeSession(null);
+    getRuntime().transport.setAuthToken?.(null);
     try {
       if (wallet && has(wallet, 'standard:disconnect')) await (wallet.features as unknown as DisconnectFeature)['standard:disconnect'].disconnect();
     } catch {
@@ -136,8 +139,10 @@ export const useWallet = create<WalletState>((set, get) => ({
     if (!s) return;
     try {
       const valid = await getRuntime().client.rpc('authSession', { token: s.token });
-      if (valid) set({ session: valid });
-      else writeSession(null);
+      if (valid) {
+        set({ session: valid });
+        getRuntime().transport.setAuthToken?.(s.token); // server mode: bind this connection
+      } else writeSession(null);
     } catch {
       /* exchange not ready; leave signed out */
     }
