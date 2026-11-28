@@ -1,7 +1,7 @@
 import { Suspense, useEffect, useState } from 'react';
 import { Link, NavLink, Outlet, ScrollRestoration, useLocation, useNavigate } from 'react-router';
 import clsx from 'clsx';
-import { useConnection } from '@/client/live';
+import { useChannel, useConnection } from '@/client/live';
 import { usePortfolio } from '@/client/queries';
 import { useWallet, watchWallets } from '@/features/wallet/wallet';
 import { QuickTradeDialog } from '@/features/markets/MarketCard';
@@ -25,6 +25,9 @@ export function Layout() {
   const openSystem = useSystemPanel((s) => s.set);
   const navigate = useNavigate();
   const location = useLocation();
+  // Prices are needed on every page (headers, cards, tickets), so the ticker stream is app-wide.
+  // Subscribing only from the home page froze market-page prices after navigating away from it.
+  useChannel('ticker');
 
   useEffect(() => {
     const off = watchWallets();

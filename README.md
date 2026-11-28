@@ -50,7 +50,7 @@ All numbers come from files committed in [`docs/measurements/`](docs/measurement
 | Suite | Count | Command |
 |---|---|---|
 | Unit + property-based + component (Vitest, RTL, fast-check) | 63 tests | `npm test` |
-| End-to-end (Playwright, desktop + mobile, against the production build) | 18 tests | `npm run e2e` |
+| End-to-end (Playwright, desktop + mobile, against the production build) | 19 tests | `npm run e2e` |
 | Accessibility (axe-core inside Playwright, WCAG 2.1 AA) | 6 pages | part of `npm run e2e` |
 | Benchmarks / rendering measurements | 2 | `npm run bench`, `npm run perf` |
 

@@ -118,6 +118,16 @@ test.describe('real-time resilience', () => {
     await expect(page.getByText(/Connection lost/)).toBeHidden();
   });
 
+  test('deep link straight to a market (fresh session) shows it with a live price', async ({ page }) => {
+    // Regression: (1) a reload right after first boot must not create a different world;
+    // (2) the market header must receive ticker updates even when Home was never mounted.
+    await openFresh(page);
+    const href = await page.locator('main section[aria-labelledby="markets-title"] article h3 a').first().getAttribute('href');
+    await page.goto(`${href}?feed=sim`);
+    await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+    await expect(page.locator('main header').getByLabel(/percent chance/)).toBeVisible({ timeout: 15_000 });
+  });
+
   test('state survives a reload (IndexedDB persistence)', async ({ page }) => {
     await openFresh(page);
     await disableConfirm(page);

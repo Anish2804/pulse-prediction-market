@@ -54,6 +54,11 @@ async function start(init: WorkerInit) {
     fetchImpl: ((url, i) => fetch(url, i)) as FetchLike,
     ...(init.seed !== undefined ? { seed: init.seed } : {}),
   });
+  // Save the freshly bootstrapped world right away: market ids for live matches and Up/Down rounds
+  // are time-based, so a reload before the first timed save would otherwise boot a different world
+  // and break links to the markets the user just saw.
+  server.dirty = true;
+  void persist();
   let last = Date.now();
   timers.push(
     setInterval(() => {
