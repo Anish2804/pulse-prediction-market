@@ -89,7 +89,6 @@ describe('ExchangeServer', () => {
     server.handle({ t: 'sub', channel: 'ticker' });
     advance(250);
     const before = sent.length;
-    server.ex.placeOrder; // no-op reference for readability
     for (let i = 0; i < 20; i++) server.tick(250); // many engine changes
     server.flush();
     const tickerDeltas = sent.slice(before).filter((m) => 'channel' in m && m.channel === 'ticker' && m.t === 'delta');

@@ -30,13 +30,7 @@
  *     Reservation happens before matching, so a balance can never be spent twice.
  */
 
-import {
-  FEE_SCHEDULE,
-  rateFor,
-  reserveFeePerShare,
-  tradeFee,
-  type LiquidityRole,
-} from './fees';
+import { rateFor, reserveFeePerShare, tradeFee, type FeeCategory, type LiquidityRole } from './fees';
 import { EngineError } from './errors';
 import {
   MICRO_PER_CENT,
@@ -652,7 +646,7 @@ export class Exchange {
   }
 
   /** Move cash/shares for one side of a fill. Returns the fee charged. */
-  private settleLeg(o: Order, role: LiquidityRole, yesPrice: Cents, shares: number, feeCategory: keyof typeof FEE_SCHEDULE, now: number): Micro {
+  private settleLeg(o: Order, role: LiquidityRole, yesPrice: Cents, shares: number, feeCategory: FeeCategory, now: number): Micro {
     const acc = this.state.accounts[o.accountId]!;
     const p = ownPrice(o.outcome, yesPrice);
     const gross = shares * p * MICRO_PER_CENT;

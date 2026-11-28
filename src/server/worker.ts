@@ -83,4 +83,14 @@ self.onmessage = (ev: MessageEvent<ClientMessage | WorkerControl>) => {
     return;
   }
   server.handle(msg);
+  // A user's own action must survive an immediate reload, so persist right after it instead of
+  // waiting for the 2s timer (the timer still covers bot/simulation changes).
+  if (msg.t === 'rpc' && USER_MUTATIONS.has(msg.method)) schedulePersistSoon();
 };
+
+const USER_MUTATIONS = new Set(['placeOrder', 'cancelOrder', 'cancelAll', 'deposit', 'authVerify', 'authLogout', 'registerReceipt', 'forceResolve']);
+let soon: ReturnType<typeof setTimeout> | undefined;
+function schedulePersistSoon() {
+  clearTimeout(soon);
+  soon = setTimeout(() => void persist(), 30);
+}

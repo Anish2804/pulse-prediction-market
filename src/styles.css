@@ -1,0 +1,112 @@
+@import 'tailwindcss';
+
+/*
+ * Design tokens. Components use semantic names (bg-surface, text-muted, text-yes) rather than
+ * raw colours, so the palette can change in one place.
+ * Contrast (WCAG 2.1 AA, verified with axe): faint ≥ 4.8:1 on every surface, accent-fg ≥ 6:1 on tinted badges.
+ */
+@theme {
+  --font-sans: 'Inter Variable', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', 'Cascadia Mono', Menlo, monospace;
+
+  --color-bg: #0a0d13;
+  --color-surface: #11151e;
+  --color-surface-2: #171c28;
+  --color-surface-3: #1e2433;
+  --color-line: #252c3b;
+  --color-line-strong: #343d50;
+  --color-text: #e8ebf1;
+  --color-muted: #a1a9ba;
+  --color-faint: #8790a4;
+  --color-accent: #8b6dff;
+  --color-accent-strong: #7354f5;
+  /* Accent used as TEXT needs more lightness than accent used behind white text. */
+  --color-accent-fg: #a995ff;
+  --color-yes: #2fd08c;
+  --color-yes-dim: rgb(47 208 140 / 0.14);
+  --color-no: #ff5c7a;
+  --color-no-dim: rgb(255 92 122 / 0.14);
+  --color-warn: #f6b23c;
+  --color-info: #5aa9ff;
+
+  --radius-card: 14px;
+  --shadow-pop: 0 10px 40px -10px rgb(0 0 0 / 0.6);
+
+  --animate-flash-up: flash-up 700ms ease-out;
+  --animate-flash-down: flash-down 700ms ease-out;
+  --animate-shimmer: shimmer 1.6s linear infinite;
+
+  @keyframes flash-up {
+    0% { background-color: rgb(47 208 140 / 0.28); }
+    100% { background-color: transparent; }
+  }
+  @keyframes flash-down {
+    0% { background-color: rgb(255 92 122 / 0.28); }
+    100% { background-color: transparent; }
+  }
+  @keyframes shimmer {
+    0% { background-position: -400px 0; }
+    100% { background-position: 400px 0; }
+  }
+}
+
+@layer base {
+  html {
+    color-scheme: dark;
+    /* Reserve the scrollbar's space so centred layouts don't jump sideways when content grows (CLS). */
+    scrollbar-gutter: stable;
+    -webkit-text-size-adjust: 100%;
+  }
+  body {
+    @apply bg-bg text-text font-sans antialiased;
+    font-feature-settings: 'cv11', 'ss01';
+  }
+  /* Numbers never jitter when they update. */
+  .tabular,
+  table {
+    font-variant-numeric: tabular-nums;
+  }
+  :focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 2px;
+    border-radius: 6px;
+  }
+  ::selection {
+    background: rgb(139 109 255 / 0.35);
+  }
+  dialog::backdrop {
+    background: rgb(4 6 10 / 0.72);
+    backdrop-filter: blur(2px);
+  }
+}
+
+@layer components {
+  .card {
+    @apply rounded-[var(--radius-card)] border border-line bg-surface;
+  }
+  .skeleton {
+    background: linear-gradient(90deg, var(--color-surface-2) 0, var(--color-surface-3) 40px, var(--color-surface-2) 80px);
+    background-size: 800px 100%;
+    @apply animate-shimmer rounded-md;
+  }
+  /* Long lists: let the browser skip layout/paint for rows that are off-screen. */
+  .cv-auto {
+    content-visibility: auto;
+    contain-intrinsic-size: auto 56px;
+  }
+  .scrollbar-thin {
+    scrollbar-width: thin;
+    scrollbar-color: var(--color-line-strong) transparent;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+    scroll-behavior: auto !important;
+  }
+}

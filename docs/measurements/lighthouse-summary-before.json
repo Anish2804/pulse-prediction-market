@@ -1,0 +1,30 @@
+{
+  "mobile": {
+    "performance": 77,
+    "accessibility": 96,
+    "best-practices": 100,
+    "seo": 82,
+    "first-contentful-paint": "2.4\u00a0s",
+    "largest-contentful-paint": "2.5\u00a0s",
+    "total-blocking-time": "120\u00a0ms",
+    "cumulative-layout-shift": "0.312",
+    "speed-index": "2.4\u00a0s",
+    "interactive": "2.6\u00a0s",
+    "lighthouseVersion": "12.8.2",
+    "fetchTime": "2026-11-28T22:28:58.547Z"
+  },
+  "desktop": {
+    "performance": 76,
+    "accessibility": 100,
+    "best-practices": 100,
+    "seo": 82,
+    "first-contentful-paint": "0.5\u00a0s",
+    "largest-contentful-paint": "0.6\u00a0s",
+    "total-blocking-time": "0\u00a0ms",
+    "cumulative-layout-shift": "0.958",
+    "speed-index": "0.5\u00a0s",
+    "interactive": "0.6\u00a0s",
+    "lighthouseVersion": "12.8.2",
+    "fetchTime": "2026-11-28T22:29:19.567Z"
+  }
+}

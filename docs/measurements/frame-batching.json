@@ -1,0 +1,25 @@
+{
+  "measuredAt": "2026-11-28T22:27:17.974Z",
+  "cpuThrottle": 4,
+  "durationSec": 10,
+  "results": [
+    {
+      "mode": "unbatched",
+      "frames": 585,
+      "avgFps": 58.4,
+      "p95FrameMs": 16.8,
+      "droppedFramePct": 1.2,
+      "longTasks": 1,
+      "longTaskMs": 55
+    },
+    {
+      "mode": "batched",
+      "frames": 587,
+      "avgFps": 58.7,
+      "p95FrameMs": 16.8,
+      "droppedFramePct": 0.7,
+      "longTasks": 2,
+      "longTaskMs": 116
+    }
+  ]
+}

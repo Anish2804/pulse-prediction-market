@@ -1,0 +1,105 @@
+{
+  "label": "before",
+  "measuredAt": "2026-11-28T22:36:00.498Z",
+  "initial": {
+    "jsGzipKB": 151.1,
+    "jsRawKB": 476.8,
+    "cssGzipKB": 8,
+    "files": [
+      {
+        "file": "index-B1h2qlW-.js",
+        "bytes": 52995,
+        "gzip": 16688
+      },
+      {
+        "file": "rolldown-runtime-Dl_DZoUm.js",
+        "bytes": 590,
+        "gzip": 356
+      },
+      {
+        "file": "react-DyRCe_7G.js",
+        "bytes": 218271,
+        "gzip": 67316
+      },
+      {
+        "file": "router-xmSoTcBr.js",
+        "bytes": 98886,
+        "gzip": 31982
+      },
+      {
+        "file": "vendor-DMf8_bWb.js",
+        "bytes": 46994,
+        "gzip": 14437
+      },
+      {
+        "file": "runtime-BsRh16DT.js",
+        "bytes": 10335,
+        "gzip": 3809
+      },
+      {
+        "file": "money-CJ0r2lDJ.js",
+        "bytes": 340,
+        "gzip": 273
+      },
+      {
+        "file": "primitives-yqv7KM0u.js",
+        "bytes": 14813,
+        "gzip": 5400
+      },
+      {
+        "file": "solana-CJr30WI4.js",
+        "bytes": 43591,
+        "gzip": 13748
+      },
+      {
+        "file": "format-BzidDBOX.js",
+        "bytes": 1477,
+        "gzip": 738
+      },
+      {
+        "file": "vendor-xKv10YAh.css",
+        "bytes": 1947,
+        "gzip": 589
+      },
+      {
+        "file": "index-CWDx4VhD.css",
+        "bytes": 38400,
+        "gzip": 7620
+      }
+    ]
+  },
+  "lazyChunksTop": [
+    {
+      "file": "charts-1GqFf1gM.js",
+      "gzipKB": 53
+    },
+    {
+      "file": "worker-4oehrnl8.js",
+      "gzipKB": 33.1
+    },
+    {
+      "file": "MarketPage-B8hMlZJc.js",
+      "gzipKB": 5.9
+    },
+    {
+      "file": "PortfolioPage-D51YPfU5.js",
+      "gzipKB": 4.1
+    },
+    {
+      "file": "WalletPage-CgUSJ09u.js",
+      "gzipKB": 2.7
+    },
+    {
+      "file": "AboutPage-BsQaXYs4.js",
+      "gzipKB": 2.7
+    },
+    {
+      "file": "LivePages-CmMGysru.js",
+      "gzipKB": 2.5
+    },
+    {
+      "file": "PriceChart-C7L3H1Mj.js",
+      "gzipKB": 1.8
+    }
+  ]
+}

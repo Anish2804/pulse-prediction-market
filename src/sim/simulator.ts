@@ -7,7 +7,7 @@
  * and Up/Down round settlement.
  */
 
-import { Exchange } from '@/engine/exchange';
+import type { Exchange } from '@/engine/exchange';
 import { isEngineError } from '@/engine/errors';
 import { MICRO_PER_USDC } from '@/engine/money';
 import type { Market, Outcome, PricePoint } from '@/engine/types';

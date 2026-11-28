@@ -17,7 +17,9 @@
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
     "e2e": "playwright test",
-    "check": "npm run typecheck && npm run lint && npm run test"
+    "check": "npm run typecheck && npm run lint && npm run test",
+    "bench": "BENCH=1 vitest run",
+    "perf": "PERF=1 playwright test --grep @perf --project=desktop"
   },
   "devDependencies": {
     "@axe-core/playwright": "^4.14.1",

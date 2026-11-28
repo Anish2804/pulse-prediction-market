@@ -76,7 +76,7 @@ export function verifySignIn(state: AuthState, address: string, message: string,
     throw new EngineError('AUTH_MESSAGE_INVALID', 'Invalid address encoding.');
   }
   if (publicKey.length !== 32 || signature.length !== 64) throw new EngineError('AUTH_SIGNATURE_INVALID', 'Malformed signature.');
-  let ok = false;
+  let ok: boolean;
   try {
     ok = ed25519.verify(signature, new TextEncoder().encode(message), publicKey);
   } catch {

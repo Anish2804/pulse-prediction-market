@@ -22,7 +22,9 @@ export default defineConfig({
         manualChunks(id: string) {
           if (!id.includes('node_modules')) return undefined;
           if (id.includes('lightweight-charts') || id.includes('fancy-canvas')) return 'charts';
-          if (id.includes('@solana') || id.includes('@noble') || id.includes('@wallet-standard')) return 'solana';
+          // Wallet discovery is tiny and needed by the navbar; the Solana SDK is large and lazy.
+          if (id.includes('@wallet-standard')) return 'wallet-standard';
+          if (id.includes('@solana') || id.includes('@noble')) return 'solana';
           if (id.includes('react-router')) return 'router';
           if (id.includes('react-dom') || id.includes('/react/') || id.includes('scheduler')) return 'react';
           return 'vendor';
@@ -32,9 +34,10 @@ export default defineConfig({
   },
   test: {
     globals: true,
-    environment: 'jsdom',
     setupFiles: ['./src/test/setup.ts'],
-    include: ['src/**/*.test.{ts,tsx}'],
+    // Benchmarks are opt-in (BENCH=1) so the normal suite stays fast.
+    include: process.env.BENCH ? ['src/**/*.bench.ts'] : ['src/**/*.test.{ts,tsx}'],
+    environment: process.env.BENCH ? 'node' : 'jsdom',
     coverage: { provider: 'v8', include: ['src/**'], exclude: ['src/test/**', '**/*.test.*'] },
   },
 });
