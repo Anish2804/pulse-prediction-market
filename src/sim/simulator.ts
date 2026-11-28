@@ -251,7 +251,7 @@ export class Simulator {
     } else if (fair?.feedSourceAtOpen && fair.feedSourceAtOpen !== spot.source) {
       this.ex.voidMarket(m.id, 'price source changed during round', now);
     } else {
-      meta.settleUsdCents = spot.usdCents;
+      this.ex.patchMarket(m.id, { updown: { ...meta, settleUsdCents: spot.usdCents } });
       this.ex.resolveMarket(m.id, spot.usdCents > meta.strikeUsdCents ? 'YES' : 'NO', now);
     }
   }
@@ -323,11 +323,8 @@ export class Simulator {
     const [winId, ouId] = match.markets;
     for (const id of [winId, ouId]) {
       const m = id ? this.ex.state.markets[id] : undefined;
-      if (m?.live && (m.live.homeScore !== match.homeScore || m.live.awayScore !== match.awayScore || m.live.minute !== minute)) {
-        m.live.homeScore = match.homeScore;
-        m.live.awayScore = match.awayScore;
-        m.live.minute = minute;
-        this.ex.touchMarket(m.id);
+      if (m?.live && m.status === 'OPEN' && (m.live.homeScore !== match.homeScore || m.live.awayScore !== match.awayScore || m.live.minute !== minute)) {
+        this.ex.patchMarket(m.id, { live: { ...m.live, homeScore: match.homeScore, awayScore: match.awayScore, minute } });
       }
     }
     if (winId && this.sim.fair[winId]) this.sim.fair[winId].p = probs.home;

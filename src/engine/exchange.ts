@@ -81,9 +81,13 @@ interface BookState {
 }
 
 export interface ExchangeState {
-  version: 1;
+  version: 2;
   nextId: number;
   nextSeq: number;
+  /** Number of commands applied; the position in the command log. */
+  commandSeq: number;
+  /** All money that ever entered from outside (initial balances + deposits). Total money must equal this. */
+  depositedMicro: Micro;
   markets: Record<string, Market>;
   accounts: Record<string, Account>;
   orders: Record<string, Order>;
@@ -107,15 +111,84 @@ export type EngineEvent =
   | { type: 'market'; marketId: string }
   | { type: 'activity'; activity: Activity };
 
+/**
+ * Ledger accounts. Every balance change in the engine is a transfer between two of these, so the
+ * books are double-entry by construction: each transfer debits one account and credits another.
+ *  - `cash:<account>`        spendable USDC
+ *  - `locked:<account>`      USDC reserved by that account's live BUY orders
+ *  - `collateral:<market>`   $1 per outstanding YES/NO pair
+ *  - `world`                 outside money (initial balances, deposits); its balance is −depositedMicro
+ *  - `clearing`              transient account used inside one trade; must net to 0 after each trade
+ */
+export type LedgerAccount = `cash:${string}` | `locked:${string}` | `collateral:${string}` | 'world' | 'clearing';
+
+export interface JournalEntry {
+  /** Monotonic within this engine instance. */
+  n: number;
+  /** Groups the transfers of one business event (an order, a trade, a settlement). */
+  txn: string;
+  from: LedgerAccount;
+  to: LedgerAccount;
+  amountMicro: Micro;
+  reason: 'deposit' | 'reserve' | 'release' | 'fill' | 'proceeds' | 'fee' | 'mint' | 'burn' | 'payout' | 'refund' | 'void_residual';
+  ts: number;
+  commandSeq: number;
+}
+
+/** Every state-changing entry point, with its exact arguments. Replaying these reproduces the state. */
+type Mutators = {
+  createAccount: [id: string, name: string, cashMicro: Micro, opts: { isBot?: boolean; promoMicro?: Micro; now?: number }];
+  deposit: [accountId: string, amountMicro: Micro, now: number];
+  addMarket: [market: Market, initialHistory: PricePoint[]];
+  purgeMarket: [marketId: string];
+  patchMarket: [marketId: string, patch: MarketPatch];
+  placeOrder: [accountId: string, input: PlaceOrderInput, now: number];
+  cancelOrder: [accountId: string, orderId: string, now: number];
+  replaceOrder: [accountId: string, orderId: string, change: ReplaceInput, now: number];
+  closeMarket: [marketId: string, now: number];
+  resolveMarket: [marketId: string, outcome: Outcome, now: number];
+  voidMarket: [marketId: string, reason: string, now: number];
+  samplePrice: [marketId: string, now: number];
+  addActivity: [accountId: string, kind: ActivityKind, text: string, ts: number, extra: Partial<Activity>];
+};
+export type Command = { [K in keyof Mutators]: { c: K; a: Mutators[K] } }[keyof Mutators];
+
+export interface MarketPatch {
+  live?: Market['live'];
+  updown?: Market['updown'];
+}
+
+export interface ReplaceInput {
+  /** Idempotency key for the replacement order. */
+  clientOrderId: string;
+  price?: Cents;
+  /** New size for the replacement (unfilled shares). Defaults to the old order's remaining shares. */
+  shares?: number;
+}
+
+export interface ReplaceResult {
+  cancelled: Order;
+  placed: PlaceOrderResult;
+}
+
+export interface EngineHooks {
+  /** Called once per successful top-level command, after it has been applied. */
+  onCommand?: (cmd: Command, seq: number) => void;
+  /** Called with the journal entries of each successful command (none for a rejected one). */
+  onJournal?: (entries: JournalEntry[]) => void;
+}
+
 function emptyLadder(): string[][] {
   return Array.from({ length: 100 }, () => []);
 }
 
 export function createEmptyState(): ExchangeState {
   return {
-    version: 1,
+    version: 2,
     nextId: 1,
     nextSeq: 1,
+    commandSeq: 0,
+    depositedMicro: 0,
     markets: {},
     accounts: {},
     orders: {},
@@ -144,9 +217,15 @@ export function bookSideFor(outcome: Outcome, side: Side): BookSide {
 export class Exchange {
   state: ExchangeState;
   private events: EngineEvent[] = [];
+  private hooks: EngineHooks;
+  private depth = 0;
+  private journal: JournalEntry[] = [];
+  private journalN = 0;
+  private clearing = 0;
 
-  constructor(state: ExchangeState = createEmptyState()) {
+  constructor(state: ExchangeState = createEmptyState(), hooks: EngineHooks = {}) {
     this.state = state;
+    this.hooks = hooks;
     if (!this.state.accounts[TREASURY_ID]) {
       this.state.accounts[TREASURY_ID] = {
         id: TREASURY_ID,
@@ -168,11 +247,6 @@ export class Exchange {
     return out;
   }
 
-  /** Signal that market metadata changed (e.g. a live score) so subscribers refresh. */
-  touchMarket(marketId: string) {
-    this.emit({ type: 'market', marketId });
-  }
-
   private emit(e: EngineEvent) {
     this.events.push(e);
   }
@@ -181,22 +255,127 @@ export class Exchange {
     return `${prefix}_${(this.state.nextId++).toString(36)}`;
   }
 
+  setHooks(hooks: EngineHooks) {
+    this.hooks = hooks;
+  }
+
+  /**
+   * Run one state-changing command atomically from the caller's point of view:
+   *  - nested calls (e.g. resolve → close → cancel) belong to the outermost command;
+   *  - journal entries and events are released only if the command succeeds;
+   *  - the command (with deep-copied arguments) is reported to onCommand for durable logging.
+   * Validation always throws before mutation, so a rejected command changes nothing
+   * (replaceOrder, the one multi-step command, restores a snapshot itself).
+   */
+  private command<K extends keyof Mutators, T>(c: K, a: Mutators[K], fn: () => T): T {
+    if (this.depth > 0) return fn();
+    const recorded = this.hooks.onCommand ? (structuredClone(a) as Mutators[K]) : a;
+    const eventMark = this.events.length;
+    this.depth = 1;
+    this.journal = [];
+    try {
+      const result = fn();
+      if (this.clearing !== 0) throw new EngineError('INTERNAL', `clearing account not flat (${this.clearing})`);
+      this.state.commandSeq++;
+      if (this.journal.length) this.hooks.onJournal?.(this.journal);
+      this.hooks.onCommand?.({ c, a: recorded } as Command, this.state.commandSeq);
+      return result;
+    } catch (e) {
+      this.events.length = eventMark; // a rejected command leaves no events behind
+      this.clearing = 0;
+      throw e;
+    } finally {
+      this.depth = 0;
+      this.journal = [];
+    }
+  }
+
+  /** Re-apply a logged command (replay / recovery). */
+  apply(cmd: Command): unknown {
+    switch (cmd.c) {
+      case 'createAccount':
+        return this.createAccount(...cmd.a);
+      case 'deposit':
+        return this.deposit(...cmd.a);
+      case 'addMarket':
+        return this.addMarket(...cmd.a);
+      case 'purgeMarket':
+        return this.purgeMarket(...cmd.a);
+      case 'patchMarket':
+        return this.patchMarket(...cmd.a);
+      case 'placeOrder':
+        return this.placeOrder(...cmd.a);
+      case 'cancelOrder':
+        return this.cancelOrder(...cmd.a);
+      case 'replaceOrder':
+        return this.replaceOrder(...cmd.a);
+      case 'closeMarket':
+        return this.closeMarket(...cmd.a);
+      case 'resolveMarket':
+        return this.resolveMarket(...cmd.a);
+      case 'voidMarket':
+        return this.voidMarket(...cmd.a);
+      case 'samplePrice':
+        return this.samplePrice(...cmd.a);
+      case 'addActivity':
+        return this.addActivity(...cmd.a);
+    }
+  }
+
+  /** The only way balances change: a journaled transfer between two ledger accounts. */
+  private move(from: LedgerAccount, to: LedgerAccount, amount: Micro, reason: JournalEntry['reason'], txn: string, ts: number) {
+    if (amount === 0) return;
+    if (!Number.isSafeInteger(amount) || amount < 0) throw new EngineError('INTERNAL', `invalid transfer amount ${amount}`);
+    this.adjust(from, -amount);
+    this.adjust(to, amount);
+    this.journal.push({ n: ++this.journalN, txn, from, to, amountMicro: amount, reason, ts, commandSeq: this.state.commandSeq + 1 });
+  }
+
+  private adjust(a: LedgerAccount, delta: Micro) {
+    if (a === 'world') {
+      this.state.depositedMicro -= delta;
+      return;
+    }
+    if (a === 'clearing') {
+      this.clearing += delta;
+      return;
+    }
+    const i = a.indexOf(':');
+    const kind = a.slice(0, i);
+    const id = a.slice(i + 1);
+    if (kind === 'collateral') {
+      this.state.collateralMicro[id] = (this.state.collateralMicro[id] ?? 0) + delta;
+      return;
+    }
+    const acc = this.state.accounts[id];
+    if (!acc) throw new EngineError('INTERNAL', `ledger account for unknown account ${id}`);
+    if (kind === 'cash') acc.cashMicro += delta;
+    else acc.lockedMicro += delta;
+  }
+
   // ── Setup ──────────────────────────────────────────────────────────────────────────────
 
   createAccount(id: string, name: string, cashMicro: Micro, opts: { isBot?: boolean; promoMicro?: Micro; now?: number } = {}): Account {
     const existing = this.state.accounts[id];
     if (existing) return existing;
+    const o = { ...opts, now: opts.now ?? Date.now() };
+    return this.command('createAccount', [id, name, cashMicro, o], () => this.createAccountImpl(id, name, cashMicro, o));
+  }
+
+  private createAccountImpl(id: string, name: string, cashMicro: Micro, opts: { isBot?: boolean; promoMicro?: Micro; now?: number }): Account {
+    if (!Number.isSafeInteger(cashMicro) || cashMicro < 0) throw new EngineError('INVALID_SIZE', 'Initial balance must be a non-negative integer.');
     const acc: Account = {
       id,
       name,
       isBot: opts.isBot ?? false,
-      cashMicro,
+      cashMicro: 0,
       lockedMicro: 0,
       promoMicro: opts.promoMicro ?? 0,
       createdAt: opts.now ?? Date.now(),
       volumeMicro: 0,
     };
     this.state.accounts[id] = acc;
+    this.move('world', `cash:${id}`, cashMicro, 'deposit', `acct:${id}`, opts.now ?? 0);
     if (!acc.isBot && cashMicro > 0) {
       this.addActivity(id, 'DEPOSIT', `Simulated deposit of demo USDC`, opts.now ?? Date.now(), { amountMicro: cashMicro });
     }
@@ -205,15 +384,24 @@ export class Exchange {
 
   /** Simulated deposit of demo USDC. The only way new money enters the system. */
   deposit(accountId: string, amountMicro: Micro, now = Date.now()): Account {
+    return this.command('deposit', [accountId, amountMicro, now], () => this.depositImpl(accountId, amountMicro, now));
+  }
+
+  private depositImpl(accountId: string, amountMicro: Micro, now: number): Account {
     if (!Number.isSafeInteger(amountMicro) || amountMicro <= 0) throw new EngineError('INVALID_SIZE', 'Deposit must be positive.');
     const acc = this.getAccount(accountId);
-    acc.cashMicro += amountMicro;
+    this.move('world', `cash:${accountId}`, amountMicro, 'deposit', `dep:${this.state.commandSeq + 1}`, now);
     if (!acc.isBot) this.addActivity(accountId, 'DEPOSIT', 'Simulated deposit of demo USDC', now, { amountMicro });
     this.emit({ type: 'account', accountId });
     return acc;
   }
 
   addMarket(market: Market, initialHistory: PricePoint[] = []): void {
+    this.command('addMarket', [market, initialHistory], () => this.addMarketImpl(market, initialHistory));
+  }
+
+  private addMarketImpl(market: Market, initialHistory: PricePoint[]): void {
+    if (this.state.markets[market.id]) throw new EngineError('INTERNAL', `market ${market.id} already exists`);
     this.state.markets[market.id] = market;
     this.state.books[market.id] = { bids: emptyLadder(), asks: emptyLadder() };
     this.state.trades[market.id] = [];
@@ -228,6 +416,20 @@ export class Exchange {
   purgeMarket(marketId: string): void {
     const m = this.state.markets[marketId];
     if (!m || m.status === 'OPEN' || m.status === 'CLOSED') return;
+    this.command('purgeMarket', [marketId], () => this.purgeMarketImpl(marketId));
+  }
+
+  /** Update display metadata (live score, settlement price). Never touches money. */
+  patchMarket(marketId: string, patch: MarketPatch): void {
+    this.command('patchMarket', [marketId, patch], () => {
+      const m = this.getMarket(marketId);
+      if (patch.live) m.live = { ...patch.live };
+      if (patch.updown) m.updown = { ...patch.updown };
+      this.emit({ type: 'market', marketId });
+    });
+  }
+
+  private purgeMarketImpl(marketId: string): void {
     for (const [k, p] of Object.entries(this.state.positions)) {
       if (p.marketId === marketId && this.state.accounts[p.accountId]?.isBot) delete this.state.positions[k];
     }
@@ -341,13 +543,20 @@ export class Exchange {
   // ── Order entry ────────────────────────────────────────────────────────────────────────
 
   placeOrder(accountId: string, input: PlaceOrderInput, now = Date.now()): PlaceOrderResult {
-    // 1. Idempotency: a retried submission with the same clientOrderId returns the original order.
+    // 1. Idempotency: a retried submission with the same clientOrderId returns the original order
+    //    and is not a new command (nothing is logged or changed).
+    const prior = this.findByClientOrderId(accountId, input.clientOrderId);
+    if (prior) return { order: { ...prior }, fills: [], duplicate: true };
+    return this.command('placeOrder', [accountId, input, now], () => this.placeOrderImpl(accountId, input, now));
+  }
+
+  private findByClientOrderId(accountId: string, clientOrderId: string): Order | undefined {
+    const id = this.state.clientOrders[`${accountId}|${clientOrderId}`];
+    return id ? this.state.orders[id] : undefined;
+  }
+
+  private placeOrderImpl(accountId: string, input: PlaceOrderInput, now: number): PlaceOrderResult {
     const idemKey = `${accountId}|${input.clientOrderId}`;
-    const priorId = this.state.clientOrders[idemKey];
-    if (priorId) {
-      const prior = this.state.orders[priorId];
-      if (prior) return { order: { ...prior }, fills: [], duplicate: true };
-    }
 
     const account = this.getAccount(accountId);
     const market = this.getMarket(input.marketId);
@@ -515,8 +724,7 @@ export class Exchange {
   }
 
   private reserveCash(account: Account, order: Order, amount: Micro) {
-    account.cashMicro -= amount;
-    account.lockedMicro += amount;
+    this.move(`cash:${account.id}`, `locked:${account.id}`, amount, 'reserve', `cmd:${this.state.commandSeq + 1}`, order.createdAt);
     order.reservedMicro = amount;
   }
 
@@ -570,28 +778,26 @@ export class Exchange {
     const feeCategory = FEE_CATEGORY_FOR[market.category];
     const tradeId = this.newId('trd');
 
-    const makerFee = this.settleLeg(maker, 'MAKER', yesPrice, shares, feeCategory, now);
-    const takerFee = this.settleLeg(taker, 'TAKER', yesPrice, shares, feeCategory, now);
+    // Each leg settles against a transient `clearing` account; after the collateral and fee
+    // transfers below, clearing must be exactly zero (checked when the command finishes):
+    //   MINT:     buyers paid x and (100−x) per share → $1/share moves clearing → collateral
+    //   BURN:     $1/share moves collateral → clearing → sellers (x and 100−x)
+    //   TRANSFER: the buyer's payment to clearing equals the seller's proceeds from it
+    //   Fees:     both fees move clearing → treasury cash, exactly once per fill
+    const makerFee = this.settleLeg(maker, 'MAKER', yesPrice, shares, feeCategory, now, tradeId);
+    const takerFee = this.settleLeg(taker, 'TAKER', yesPrice, shares, feeCategory, now, tradeId);
 
-    // Collateral moves only when shares are created or destroyed.
     let kind: Trade['kind'];
     if (maker.side === 'BUY' && taker.side === 'BUY') {
       kind = 'MINT';
-      this.state.collateralMicro[market.id]! += shares * MICRO_PER_USDC;
+      this.move('clearing', `collateral:${market.id}`, shares * MICRO_PER_USDC, 'mint', tradeId, now);
     } else if (maker.side === 'SELL' && taker.side === 'SELL') {
       kind = 'BURN';
-      this.state.collateralMicro[market.id]! -= shares * MICRO_PER_USDC;
+      this.move(`collateral:${market.id}`, 'clearing', shares * MICRO_PER_USDC, 'burn', tradeId, now);
     } else {
       kind = taker.outcome === 'YES' ? 'TRANSFER_YES' : 'TRANSFER_NO';
     }
-    // Trades between a buyer and seller of the SAME outcome net out: buyer's cash pays the
-    // seller directly. MINT/BURN legs pay into / out of collateral. settleLeg() already moved
-    // each party's cash against "the exchange", so here we balance the exchange side:
-    //   MINT:     buyers paid x and (100-x) → exactly $1/share entered collateral ✔
-    //   BURN:     sellers received x and (100-x) → exactly $1/share left collateral ✔
-    //   TRANSFER: buyer paid p, seller received p → net zero ✔
-    const treasury = this.state.accounts[TREASURY_ID]!;
-    treasury.cashMicro += makerFee + takerFee;
+    this.move('clearing', `cash:${TREASURY_ID}`, makerFee + takerFee, 'fee', tradeId, now);
 
     const trade: Trade = {
       id: tradeId,
@@ -645,8 +851,7 @@ export class Exchange {
   }
 
   /** Move cash/shares for one side of a fill. Returns the fee charged. */
-  private settleLeg(o: Order, role: LiquidityRole, yesPrice: Cents, shares: number, feeCategory: FeeCategory, now: number): Micro {
-    const acc = this.state.accounts[o.accountId]!;
+  private settleLeg(o: Order, role: LiquidityRole, yesPrice: Cents, shares: number, feeCategory: FeeCategory, now: number, tradeId: string): Micro {
     const p = ownPrice(o.outcome, yesPrice);
     const gross = shares * p * MICRO_PER_CENT;
     const fee = tradeFee(shares, p, rateFor(feeCategory, role));
@@ -661,8 +866,9 @@ export class Exchange {
           : Math.min(o.reservedMicro, shares * (o.price * MICRO_PER_CENT + reserveFeePerShare(o.price, feeCategory)));
       if (release < cost) throw new EngineError('INTERNAL', 'Reservation below fill cost (invariant violated).');
       o.reservedMicro -= release;
-      acc.lockedMicro -= release;
-      acc.cashMicro += release - cost;
+      // Pay from the reservation; any price improvement / unused fee reserve returns to cash.
+      this.move(`locked:${o.accountId}`, 'clearing', cost, 'fill', tradeId, now);
+      this.move(`locked:${o.accountId}`, `cash:${o.accountId}`, release - cost, 'release', tradeId, now);
       o.spentMicro += cost;
       pos.shares += shares;
       pos.boughtShares += shares;
@@ -674,7 +880,7 @@ export class Exchange {
       const removedCost = held > 0 ? Math.round((pos.costMicro * shares) / held) : 0;
       pos.lockedShares -= shares;
       pos.costMicro -= removedCost;
-      acc.cashMicro += gross - fee;
+      this.move('clearing', `cash:${o.accountId}`, gross - fee, 'proceeds', tradeId, now);
       o.spentMicro += fee;
       pos.feesPaidMicro += fee;
       pos.realizedPnlMicro += gross - removedCost - fee;
@@ -701,12 +907,57 @@ export class Exchange {
   samplePrice(marketId: string, now: number) {
     const m = this.state.markets[marketId];
     if (!m || m.status !== 'OPEN') return;
-    this.recordPrice(marketId, this.displayPrice(marketId), now);
+    this.command('samplePrice', [marketId, now], () => this.recordPrice(marketId, this.displayPrice(marketId), now));
   }
 
   // ── Cancellation ───────────────────────────────────────────────────────────────────────
 
   cancelOrder(accountId: string, orderId: string, now = Date.now()): Order {
+    return this.command('cancelOrder', [accountId, orderId, now], () => this.cancelOrderImpl(accountId, orderId, now));
+  }
+
+  /**
+   * Cancel/replace a resting limit order as ONE atomic command: the old order is cancelled and its
+   * reservation released, then the replacement is placed (and may match immediately). If the
+   * replacement is rejected (e.g. insufficient balance), the state is restored exactly and the old
+   * order keeps its place in the queue. The replacement has new time priority.
+   */
+  replaceOrder(accountId: string, orderId: string, change: ReplaceInput, now = Date.now()): ReplaceResult {
+    const prior = this.findByClientOrderId(accountId, change.clientOrderId);
+    if (prior) {
+      const old = this.state.orders[orderId];
+      return { cancelled: old ? { ...old } : ({ ...prior } as Order), placed: { order: { ...prior }, fills: [], duplicate: true } };
+    }
+    return this.command('replaceOrder', [accountId, orderId, change, now], () => {
+      const old = this.state.orders[orderId];
+      if (!old) throw new EngineError('ORDER_NOT_FOUND', 'Order not found.');
+      if (old.accountId !== accountId) throw new EngineError('FORBIDDEN', 'You can only change your own orders.');
+      const remaining = old.shares - old.filledShares;
+      const input: PlaceOrderInput = {
+        clientOrderId: change.clientOrderId,
+        marketId: old.marketId,
+        outcome: old.outcome,
+        side: old.side,
+        type: 'LIMIT',
+        price: change.price ?? old.price,
+        shares: change.shares ?? remaining,
+      };
+      if (input.price === old.price && input.shares === remaining) {
+        throw new EngineError('INVALID_SIZE', 'Nothing to change: same price and size.');
+      }
+      const snapshot = structuredClone(this.state);
+      try {
+        const cancelled = this.cancelOrderImpl(accountId, orderId, now);
+        const placed = this.placeOrderImpl(accountId, input, now);
+        return { cancelled, placed };
+      } catch (e) {
+        this.state = snapshot; // restore exactly, including queue position of the old order
+        throw e;
+      }
+    });
+  }
+
+  private cancelOrderImpl(accountId: string, orderId: string, now: number): Order {
     const o = this.state.orders[orderId];
     if (!o) throw new EngineError('ORDER_NOT_FOUND', 'Order not found.');
     if (o.accountId !== accountId) throw new EngineError('FORBIDDEN', 'You can only cancel your own orders.');
@@ -744,10 +995,8 @@ export class Exchange {
 
   /** Return whatever an order still holds in reserve to the owner. */
   private releaseRemainder(o: Order, now: number) {
-    const acc = this.state.accounts[o.accountId]!;
     if (o.side === 'BUY') {
-      acc.lockedMicro -= o.reservedMicro;
-      acc.cashMicro += o.reservedMicro;
+      this.move(`locked:${o.accountId}`, `cash:${o.accountId}`, o.reservedMicro, 'release', `cmd:${this.state.commandSeq + 1}`, now);
       o.reservedMicro = 0;
     } else {
       const unfilled = o.shares - o.filledShares;
@@ -773,6 +1022,11 @@ export class Exchange {
   closeMarket(marketId: string, now = Date.now()) {
     const m = this.getMarket(marketId);
     if (m.status !== 'OPEN') return;
+    this.command('closeMarket', [marketId, now], () => this.closeMarketImpl(marketId, now));
+  }
+
+  private closeMarketImpl(marketId: string, now: number) {
+    const m = this.getMarket(marketId);
     for (const o of Object.values(this.state.orders)) {
       if (o.marketId === marketId && (o.status === 'OPEN' || o.status === 'PARTIAL')) this.cancelResting(o, 'MARKET_CLOSED', now);
     }
@@ -790,14 +1044,18 @@ export class Exchange {
   resolveMarket(marketId: string, outcome: Outcome, now = Date.now()) {
     const m = this.getMarket(marketId);
     if (m.status === 'RESOLVED' || m.status === 'VOID') return;
-    this.closeMarket(marketId, now);
+    this.command('resolveMarket', [marketId, outcome, now], () => this.resolveMarketImpl(marketId, outcome, now));
+  }
+
+  private resolveMarketImpl(marketId: string, outcome: Outcome, now: number) {
+    const m = this.getMarket(marketId);
+    if (m.status === 'OPEN') this.closeMarketImpl(marketId, now);
     for (const p of Object.values(this.state.positions)) {
       if (p.marketId !== marketId || p.settled) continue;
       const held = p.shares + p.lockedShares;
       const payout = p.outcome === outcome ? held * MICRO_PER_USDC : 0;
       const acc = this.state.accounts[p.accountId]!;
-      acc.cashMicro += payout;
-      this.state.collateralMicro[marketId]! -= payout;
+      this.move(`collateral:${marketId}`, `cash:${p.accountId}`, payout, 'payout', `settle:${marketId}`, now);
       p.realizedPnlMicro += payout - p.costMicro;
       p.costMicro = 0;
       p.shares = 0;
@@ -831,15 +1089,19 @@ export class Exchange {
   voidMarket(marketId: string, reason: string, now = Date.now()) {
     const m = this.getMarket(marketId);
     if (m.status === 'RESOLVED' || m.status === 'VOID') return;
-    this.closeMarket(marketId, now);
-    const treasury = this.state.accounts[TREASURY_ID]!;
+    this.command('voidMarket', [marketId, reason, now], () => this.voidMarketImpl(marketId, reason, now));
+  }
+
+  private voidMarketImpl(marketId: string, reason: string, now: number) {
+    const m = this.getMarket(marketId);
+    if (m.status === 'OPEN') this.closeMarketImpl(marketId, now);
+    const txn = `void:${marketId}`;
     for (const p of Object.values(this.state.positions)) {
       if (p.marketId !== marketId || p.settled) continue;
       const held = p.shares + p.lockedShares;
       const refund = p.costMicro;
       const acc = this.state.accounts[p.accountId]!;
-      acc.cashMicro += refund;
-      this.state.collateralMicro[marketId]! -= refund;
+      this.move(`collateral:${marketId}`, `cash:${p.accountId}`, refund, 'refund', txn, now);
       p.costMicro = 0;
       p.shares = 0;
       p.lockedShares = 0;
@@ -851,8 +1113,11 @@ export class Exchange {
         this.addActivity(p.accountId, 'VOID_REFUND', `Market voided (${reason}): stake refunded`, now, { marketId, amountMicro: refund });
       }
     }
-    treasury.cashMicro += this.state.collateralMicro[marketId]!;
-    this.state.collateralMicro[marketId] = 0;
+    // Stakes rarely equal $1 × pairs after secondary trading: the treasury takes any surplus or
+    // funds any shortfall, leaving collateral exactly 0.
+    const residual = this.state.collateralMicro[marketId] ?? 0;
+    if (residual > 0) this.move(`collateral:${marketId}`, `cash:${TREASURY_ID}`, residual, 'void_residual', txn, now);
+    else if (residual < 0) this.move(`cash:${TREASURY_ID}`, `collateral:${marketId}`, -residual, 'void_residual', txn, now);
     m.status = 'VOID';
     m.voidReason = reason;
     m.resolvedAt = now;
@@ -862,6 +1127,10 @@ export class Exchange {
   // ── Activity log ───────────────────────────────────────────────────────────────────────
 
   addActivity(accountId: string, kind: ActivityKind, text: string, ts: number, extra: Partial<Activity> = {}): Activity {
+    return this.command('addActivity', [accountId, kind, text, ts, extra], () => this.addActivityImpl(accountId, kind, text, ts, extra));
+  }
+
+  private addActivityImpl(accountId: string, kind: ActivityKind, text: string, ts: number, extra: Partial<Activity>): Activity {
     const a: Activity = { id: this.newId('act'), accountId, kind, ts, text, ...extra };
     this.state.activity.push(a);
     if (this.state.activity.length > MAX_ACTIVITY) this.state.activity.splice(0, this.state.activity.length - MAX_ACTIVITY);
@@ -886,6 +1155,15 @@ export interface InvariantReport {
   totalMicro: Micro;
 }
 
+/**
+ * Reconciliation. Verifies, from first principles:
+ *  1. Conservation: Σ(cash + locked) over accounts + Σ collateral == depositedMicro (money only
+ *     enters via createAccount/deposit and never leaves the system).
+ *  2. No account has negative cash or locked funds (the treasury may fund void shortfalls).
+ *  3. Each account's locked cash == Σ reservedMicro of its live BUY orders.
+ *  4. Each position's locked shares == unfilled shares of its live SELL orders.
+ *  5. Per open market: YES outstanding == NO outstanding == collateral / $1.
+ */
 export function checkInvariants(state: ExchangeState): InvariantReport {
   const problems: string[] = [];
   let total = 0;
@@ -895,6 +1173,7 @@ export function checkInvariants(state: ExchangeState): InvariantReport {
     if (a.lockedMicro < 0) problems.push(`account ${a.id} has negative locked funds`);
   }
   for (const c of Object.values(state.collateralMicro)) total += c;
+  if (total !== state.depositedMicro) problems.push(`money not conserved: total ${total} ≠ deposited ${state.depositedMicro}`);
 
   // Locked cash == sum of reservations on that account's live BUY orders.
   const reserved: Record<string, number> = {};
