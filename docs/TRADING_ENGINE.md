@@ -70,7 +70,7 @@ Per (account, market, outcome): `shares`, `lockedShares`, `costMicro` (cost basi
 | `resolveMarket(outcome)` | pays $1 × shares to winners from collateral; losers settle at $0 **[YeNo]**; collateral ends at exactly 0 |
 | `voidMarket(reason)` | refunds each holder's cost basis **[YeNo]** "full refund of your stake"; the treasury absorbs the difference between collateral and stakes **[PULSE]** |
 
-Up/Down rounds void if the price feed is stale (>15 s) at round end or switched between live and simulated mid-round. Rounds that ended while the app was closed are voided on startup (the price at that moment is unknowable).
+Crypto markets (threshold and Up/Down) are only created once the feed has a real price, and are voided immediately (threshold markets are replaced) if the source switches between live and simulated. Up/Down rounds also void if the feed is stale (>15 s) at round end. Rounds that ended while the app was closed are voided on startup (the price at that moment is unknowable).
 
 ## Concurrency, races and failures
 

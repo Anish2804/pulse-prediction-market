@@ -132,6 +132,8 @@ export class PriceFeed implements PriceSource {
       let changed = false;
       for (const asset of Object.keys(DEFAULTS) as Asset[]) {
         const cur = this.prices[asset];
+        // While first connecting to the live feed, publish nothing rather than a placeholder price.
+        if (this.opts.live && this.mode === 'connecting') continue;
         if (cur && cur.source === 'live' && now - cur.ts < 10_000) continue;
         const base = cur?.usdCents ?? DEFAULTS[asset];
         const sigma = perSqrtSecond(VOL[asset]) * 6; // a little livelier than reality so short rounds move

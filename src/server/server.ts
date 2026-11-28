@@ -40,7 +40,7 @@ import {
 } from './protocol';
 
 export interface PersistedState {
-  schema: 2;
+  schema: 3;
   exchange: ExchangeState;
   sim: SimState;
   auth: AuthState;
@@ -92,7 +92,7 @@ export class ExchangeServer {
     this.now = deps.now ?? Date.now;
     this.fetchImpl = deps.fetchImpl;
     const now = this.now();
-    const restored = deps.restored?.schema === 2 ? deps.restored : undefined;
+    const restored = deps.restored?.schema === 3 ? deps.restored : undefined;
     this.ex = new Exchange(restored?.exchange ?? createEmptyState());
     this.sim = restored?.sim ?? createSimState(now);
     this.auth = restored?.auth ?? createAuthState();
@@ -107,7 +107,7 @@ export class ExchangeServer {
   // ── Persistence ────────────────────────────────────────────────────────────────────────
 
   snapshot(): PersistedState {
-    return { schema: 2, exchange: this.ex.state, sim: this.sim, auth: this.auth, receipts: this.receipts, savedAt: this.now() };
+    return { schema: 3, exchange: this.ex.state, sim: this.sim, auth: this.auth, receipts: this.receipts, savedAt: this.now() };
   }
 
   notePersist(ms: number, bytes: number) {

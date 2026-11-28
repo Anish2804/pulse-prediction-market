@@ -120,21 +120,35 @@ export class Simulator {
     // Demo account: $1,000 demo USDC plus a $25 promo line (displayed, not spendable) the way YeNo shows promo credit.
     this.ex.createAccount(USER_ID, 'You', 1_000 * MICRO_PER_USDC, { now, promoMicro: 25 * MICRO_PER_USDC });
 
-    for (const t of TEMPLATES) {
-      if (this.sim.templateGen[t.key] === undefined) this.spawnTemplate(t, now, true);
-    }
+    this.ensureTemplates(now);
     this.ensureUpDown(now);
     this.ensureMatches(now);
   }
 
+  /**
+   * First-generation markets. Crypto markets are created only once the feed has a real price:
+   * a strike derived from a placeholder would make the market meaningless.
+   */
+  private ensureTemplates(now: number) {
+    for (const t of TEMPLATES) {
+      if (this.sim.templateGen[t.key] !== undefined) continue;
+      if (t.model.type === 'cryptoThreshold' && !this.feed.get(t.model.asset)) continue;
+      this.spawnTemplate(t, now, true);
+    }
+  }
+
   private spawnTemplate(t: MarketTemplate, now: number, seedHistory: boolean) {
+    // No real price: don't invent a strike. First generations are retried by ensureTemplates();
+    // replacements always have a price in practice (the market they replace needed one).
+    if (t.model.type === 'cryptoThreshold' && !this.feed.get(t.model.asset)) return;
     const gen = (this.sim.templateGen[t.key] ?? 0) + 1;
     this.sim.templateGen[t.key] = gen;
     const id = gen === 1 ? t.key : `${t.key}-${gen}`;
     let question = t.question;
     const fair: FairState = { p: 0.5, model: t.model };
     if (t.model.type === 'cryptoThreshold') {
-      const spot = this.spotOrDefault(t.model.asset);
+      const spot = this.feed.get(t.model.asset)!;
+      fair.feedSourceAtOpen = spot.source;
       const step = t.model.asset === 'BTC' ? 50_000 : t.model.asset === 'ETH' ? 2_500 : 100; // $500 / $25 / $1 in cents
       const strike = Math.max(step, Math.round((spot.usdCents * t.model.strikeFactor) / step) * step);
       fair.strikeUsdCents = strike;
@@ -179,10 +193,6 @@ export class Simulator {
     return points.reverse();
   }
 
-  private spotOrDefault(asset: Asset): SpotPrice {
-    return this.feed.get(asset) ?? { usdCents: { BTC: 9_500_000, ETH: 350_000, SOL: 18_000 }[asset], ts: 0, source: 'simulated' };
-  }
-
   // ── Up/Down rounds ─────────────────────────────────────────────────────────────────────
 
   private ensureUpDown(now: number) {
@@ -194,7 +204,8 @@ export class Simulator {
       const roundStart = Math.floor(now / UPDOWN_ROUND_MS) * UPDOWN_ROUND_MS;
       const roundEnd = roundStart + UPDOWN_ROUND_MS;
       if (roundEnd - now < 20_000) continue; // too close to the boundary; wait for the next round
-      const spot = this.spotOrDefault(asset);
+      const spot = this.feed.get(asset);
+      if (!spot) continue; // never open a round on a placeholder price
       const id = `ud-${asset}-${roundStart}`;
       if (this.ex.state.markets[id]) continue;
       const name = asset === 'BTC' ? 'Bitcoin' : 'Ethereum';
@@ -349,6 +360,7 @@ export class Simulator {
       this.take(m, fair, now, dt, k);
     }
 
+    this.ensureTemplates(now);
     this.ensureUpDown(now);
     this.ensureMatches(now);
     this.topUpBots(now);
@@ -371,6 +383,16 @@ export class Simulator {
       const asset = fair.asset!;
       const spot = this.feed.get(asset);
       if (!spot || !fair.strikeUsdCents) return;
+      // The strike came from one source (live or simulated); pricing or settling against the other
+      // would be meaningless, so void immediately and (for multi-day markets) open a fresh one.
+      if (fair.feedSourceAtOpen && spot.source !== fair.feedSourceAtOpen) {
+        this.ex.voidMarket(m.id, 'price source changed (live ↔ simulated)', now);
+        delete this.sim.fair[m.id];
+        delete this.sim.mmOrders[m.id];
+        const template = TEMPLATES.find((t) => m.id === t.key || m.id.startsWith(`${t.key}-`));
+        if (template && m.kind === 'EVENT') this.spawnTemplate(template, now, false);
+        return;
+      }
       const secondsLeft = Math.max(0, (m.closesAt - now) / 1000);
       fair.p = clamp(probAbove(spot.usdCents, fair.strikeUsdCents, perSqrtSecond(ANNUAL_VOL[asset]), secondsLeft), 0.02, 0.98);
     }
