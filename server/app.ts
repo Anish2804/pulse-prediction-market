@@ -81,6 +81,7 @@ export async function createApp(config: Config, deps: AppDeps): Promise<App> {
     afterMutation: () => store.waitForCommit(),
     demoControls: config.demoControls,
     signupGrantMicro: config.signupGrantMicro,
+    simTakers: config.simTakers,
     orderRate: { burst: config.orderBurst, perSecond: config.orderPerSecond },
     rpcRate: { burst: config.rpcBurst, perSecond: config.rpcPerSecond },
     allowedOrigins: config.allowedOrigins,

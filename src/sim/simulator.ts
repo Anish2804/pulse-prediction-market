@@ -101,6 +101,8 @@ const cid = (prefix: string) => `${prefix}-${Date.now().toString(36)}-${(clientS
 
 export class Simulator {
   intensity: Intensity = 'normal';
+  /** When false, bots only make markets (quote) and never take liquidity: a calmer shared venue. */
+  takers = true;
   private rng: () => number;
 
   constructor(
@@ -356,7 +358,7 @@ export class Simulator {
       if (!fair) continue;
       this.updateFair(m, fair, now, dt);
       this.quote(m, fair, now, k);
-      this.take(m, fair, now, dt, k);
+      if (this.takers) this.take(m, fair, now, dt, k);
     }
 
     this.ensureTemplates(now);

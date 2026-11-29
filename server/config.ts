@@ -17,6 +17,7 @@ export interface Config {
   orderBurst: number;
   orderPerSecond: number;
   rpcBurst: number;
+  simTakers: boolean;
   rpcPerSecond: number;
 }
 
@@ -51,6 +52,7 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     orderBurst: int('PULSE_ORDER_BURST', 12),
     orderPerSecond: int('PULSE_ORDER_PER_SECOND', 6),
     rpcBurst: int('PULSE_RPC_BURST', 120),
+    simTakers: env.PULSE_SIM_TAKERS !== '0',
     rpcPerSecond: int('PULSE_RPC_PER_SECOND', 60),
   };
 }

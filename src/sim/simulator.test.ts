@@ -41,4 +41,19 @@ describe('Simulator and the price feed', () => {
     expect(btc.find((m) => m.id === 'btc-above-2')?.status).toBe('OPEN'); // replacement on the live source
     expect(ex.state.markets['eth-above']?.status).toBe('OPEN'); // ETH unaffected
   });
+
+  it('liquidity-only mode: makers quote but no bot ever takes liquidity', () => {
+    const f = feed();
+    const now = Date.UTC(2026, 10, 29, 12, 1, 0);
+    for (const [a, c] of [['BTC', 6_000_000], ['ETH', 250_000], ['SOL', 15_000]] as const) f.prices[a] = { usdCents: c, ts: now, source: 'simulated' };
+    const ex = new Exchange();
+    const sim = new Simulator(ex, createSimState(now), f, 1);
+    sim.takers = false;
+    sim.intensity = 'stress';
+    sim.bootstrap(now);
+    for (let i = 1; i <= 120; i++) sim.tick(now + i * 250, 250);
+    const trades = Object.values(ex.state.trades).flat();
+    expect(trades.filter((t) => t.takerAccountId.startsWith('tk-'))).toEqual([]);
+    expect(Object.values(ex.state.orders).some((o) => o.accountId.startsWith('mm-') && o.status === 'OPEN')).toBe(true);
+  });
 });

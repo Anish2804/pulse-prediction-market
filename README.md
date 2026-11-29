@@ -56,7 +56,7 @@ From files in [`docs/measurements/`](docs/measurements). Method and caveats are 
 
 | Suite | Count | Command |
 |---|---|---|
-| Unit, property-based, component, server integration (Vitest, fast-check, Testing Library, PGlite) | **92** | `npm test` |
+| Unit, property-based, component, server integration (Vitest, fast-check, Testing Library, PGlite) | **93** | `npm test` |
 | Server suite in CI against **PostgreSQL 17** (the 8 database integration tests use a fresh DB each) | 32 | CI job `postgres` |
 | End-to-end (Playwright): demo, mobile, **multi-user server mode**, axe, keyboard-only, console hygiene | **27** | `npm run e2e` |
 | Benchmarks / browser performance | 2 + 3 | `npm run bench`, `npm run perf` |

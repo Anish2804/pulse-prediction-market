@@ -73,6 +73,8 @@ export interface CoreOptions {
   demoControls?: boolean;
   /** Demo USDC credited to a newly signed-in account (server mode). */
   signupGrantMicro?: number;
+  /** false = liquidity-only simulation (market makers quote; no bot takes liquidity). */
+  simTakers?: boolean;
   logger?: Logger;
   /** Await durability (e.g. PostgreSQL commit) before replying to a mutating RPC. */
   afterMutation?: () => Promise<void>;
@@ -207,6 +209,7 @@ export class ExchangeCore {
     this.receipts = restored?.receipts ?? {};
     this.faucet = restored?.faucet ?? {};
     this.simulator = new Simulator(this.ex, this.sim, opts.feed, opts.seed ?? now % 100_000);
+    this.simulator.takers = opts.simTakers ?? true;
     this.simulator.bootstrap(now, { demoUser: this.mode === 'demo' });
     if (restored) this.simulator.catchUp(now);
     this.ex.drainEvents();

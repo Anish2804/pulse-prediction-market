@@ -11,7 +11,7 @@
 
 ```mermaid
 flowchart LR
-  push --> verify[verify: audit · typecheck · lint · 92 tests · build · 27 E2E]
+  push --> verify[verify: audit · typecheck · lint · 93 tests · build · 27 E2E]
   push --> postgres[postgres: server suite on PostgreSQL 17]
   push --> docker[docker: compose up --wait · smoke test]
   push --> secrets[secrets: gitleaks]
@@ -40,6 +40,7 @@ VITE_PULSE_SERVER_URL=ws://localhost:8787/ws npm run dev
 | `PORT`, `HOST` | `8787`, `0.0.0.0` | listen address |
 | `PULSE_ALLOWED_ORIGINS` | `http://localhost:5173,http://localhost:4173` | browser origins for WebSocket, CORS and sign-in |
 | `PULSE_FEED` | `auto` | `auto` = Coinbase public ticker with simulated fallback; `sim` = offline |
+| `PULSE_SIM_TAKERS` | `1` | `0` = liquidity-only simulation: bots quote but never take |
 | `PULSE_DEMO_CONTROLS` | `0` | `1` allows force-resolve/intensity RPCs (never in production) |
 | `PULSE_SIGNUP_GRANT_USDC` | `1000` | demo USDC for new accounts |
 | `PULSE_ORDER_BURST` / `PULSE_ORDER_PER_SECOND` | 12 / 6 | order rate limit per account |

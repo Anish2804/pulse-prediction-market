@@ -43,6 +43,8 @@ export default defineConfig({
         PULSE_FEED: 'sim',
         PULSE_ALLOWED_ORIGINS: 'http://localhost:4174',
         PULSE_VERIFY_RECEIPTS: '0',
+        // Liquidity-only bots: the two-trader test needs a resting order no bot will hit first.
+        PULSE_SIM_TAKERS: '0',
         LOG_LEVEL: 'warn',
       },
     },
