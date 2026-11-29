@@ -1,22 +1,22 @@
 {
-  "measuredAt": "2026-11-29T00:23:03.012Z",
+  "measuredAt": "2026-11-29T06:27:06.240Z",
   "database": "PGlite (PostgreSQL in WebAssembly, single connection): not representative of production PostgreSQL",
   "node": "v24.19.0",
   "cpu": "11th Gen Intel(R) Core(TM) i5-1135G7 @ 2.40GHz",
   "commitIntervalMs": 20,
   "sequential": {
     "orders": 300,
-    "p50Ms": 36.81,
-    "p95Ms": 47.37,
-    "p99Ms": 64.36
+    "p50Ms": 34.45,
+    "p95Ms": 43.61,
+    "p99Ms": 47.49
   },
   "concurrent": {
     "clients": 8,
     "orders": 800,
-    "ordersPerSec": 1055,
-    "p50Ms": 713.79,
-    "p95Ms": 736.12,
-    "p99Ms": 739.26
+    "ordersPerSec": 2320,
+    "p50Ms": 325.36,
+    "p95Ms": 337.17,
+    "p99Ms": 338.88
   },
   "groupCommit": {
     "commits": 304,

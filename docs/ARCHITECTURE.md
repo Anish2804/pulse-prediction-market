@@ -1,126 +1,133 @@
 # Architecture
 
-PULSE is a **modular monolith in the browser**: a React UI on the main thread and an "exchange server" in a dedicated Web Worker, talking over a protocol shaped exactly like a production WebSocket API.
+PULSE is a modular monolith. One TypeScript exchange core runs in two hosts: a Web Worker (demo mode) and a Node.js server (multi-user mode). The browser client is the same in both; only the transport differs.
 
 ```mermaid
 flowchart LR
-  subgraph Main thread
-    UI[React pages & components]
-    Q[TanStack Query cache<br/>request/response + portfolio]
+  subgraph Browser
+    UI[React pages and components]
+    Q[TanStack Query cache<br/>requests + portfolio]
     L[Live stores<br/>ticker · book · trades · feed]
-    Z[Zustand<br/>UI state: pending orders, settings, wallet, toasts]
-    C[ExchangeClient<br/>RPC · subscriptions · seq/gap detection · frame batching]
-    W[Wallet Standard<br/>+ @solana/kit lazy]
+    Z[Zustand<br/>pending orders, settings, wallet, toasts]
+    C[ExchangeClient<br/>RPC · subscriptions · seq gaps · frame batching]
   end
-  subgraph Web Worker
-    S[ExchangeServer<br/>RPC dispatch · channel fan-out · 100ms coalescing]
-    E[Exchange<br/>CLOB + ledger]
-    SIM[Simulator<br/>bots · Up/Down rounds · live matches]
-    A[Auth<br/>SIWS nonces · sessions · rate limit]
-    R[Receipts<br/>on-chain verification]
-    DB[(IndexedDB)]
+  subgraph "Demo host (Web Worker)"
+    WS1[ExchangeServer<br/>one session]
+    IDB[(IndexedDB)]
   end
-  CB[(Coinbase public<br/>WebSocket ticker)]
+  subgraph "Server host (Node.js)"
+    HTTP[HTTP: REST · health · metrics]
+    WSS[WebSocket gateway<br/>origin check · heartbeats · limits]
+    ST[PgStore<br/>group commit · checkpoints]
+    PG[(PostgreSQL)]
+  end
+  CORE[ExchangeCore<br/>sessions · RPC · fan-out]
+  ENG[Exchange<br/>CLOB + journaled ledger]
+  SIM[Simulator<br/>bots · rounds · matches]
+  CB[(Coinbase public ticker)]
   DEV[(Solana Devnet RPC)]
 
   UI --> Q & L & Z
   Q & L --> C
-  C <-- postMessage --> S
-  S --> E & A & R
-  SIM --> E
-  S <--> DB
-  SIM <-- spot prices --- CB
-  R --> DEV
-  W --> DEV
+  C -- postMessage --> WS1
+  C -- WebSocket --> WSS
+  WS1 --> CORE
+  WSS --> CORE
+  HTTP --> CORE & PG
+  CORE --> ENG
+  SIM --> ENG
+  WS1 <--> IDB
+  ENG -- commands · journal · events --> ST --> PG
+  SIM -. spot prices .- CB
+  CORE -. receipt verification .-> DEV
 ```
 
 ## Modules
 
-| Path | Role | Depends on |
+| Path | Responsibility | Depends on |
 |---|---|---|
-| `src/engine/` | Pure TypeScript exchange: money units, fee schedule, order book, matching, ledger, settlement, invariant checker. No DOM, no I/O. | nothing |
-| `src/sim/` | Market catalog (fictional entities), fair-value models (logit random walk, log-normal threshold, Poisson in-play), bots, Up/Down rounds, live matches. | engine |
-| `src/server/` | `ExchangeServer` (RPC + channels + batching), wire protocol types, price feed, SIWS auth, receipt verification, IndexedDB storage, worker entry. | engine, sim |
-| `src/client/` | `ExchangeClient` (transport, RPC, subscriptions, resync), live stores + hooks, TanStack Query hooks, optimistic order state, portfolio delta merge. | server/protocol types only |
-| `src/features/` | Feature folders: `markets`, `market`, `trade`, `portfolio`, `leaderboard`, `wallet`, `about`. | client, ui |
-| `src/ui/` | Shared primitives (Button, Segmented, Dialog, Badge, Skeleton, Empty/Error states, ErrorBoundary), formatting, hooks, toasts, icons, Web Vitals. | — |
-| `src/app/` | Router, layout (navbar, bottom nav, banners), System panel. | features |
+| `src/engine/` | Exchange: order book, matching, journaled ledger, settlement, command log, invariant checker. Pure TS, no I/O. | — |
+| `src/sim/` | Fictional market catalog, fair-value models, market-maker/taker bots, 5-minute Up/Down rounds, simulated live matches. | engine |
+| `src/server/core.ts` | `ExchangeCore` + `Session`: RPC dispatch, auth binding, rate limits, read models, once-per-flush fan-out. Host-independent. | engine, sim |
+| `src/server/{protocol,schemas,auth,receipts,feed,metrics}.ts` | Wire types, zod schemas, SIWS auth, Devnet receipt verification, price feed, metrics registry. | — |
+| `src/server/{server,worker,storage}.ts` | Demo host: single-session wrapper, worker entry, IndexedDB persistence. | core |
+| `server/` | Node host: config, HTTP/WebSocket app, PostgreSQL store, migrations, recovery. | core, `pg`, `ws` |
+| `src/client/` | `ExchangeClient`, transports (worker, WebSocket), live stores, TanStack Query hooks, mode selection. | protocol types |
+| `src/features/` | Pages: markets, market, trade, portfolio, leaderboard, wallet, settings, about. | client, ui |
+| `src/ui/` | Shared primitives, formatting, hooks, toasts, icons, Web Vitals. | — |
 
-The engine knows nothing about the worker; the server knows nothing about React; the UI only imports **types** from the server. Those boundaries are what make the transport swappable.
+The engine knows nothing of hosts; the core knows nothing of React; the client imports only types from the server. That is what makes the transport swappable.
 
-## The three kinds of state
+## The engine as a deterministic state machine
 
-"State that does not surprise people" starts with putting each kind of state in exactly one place.
+Every state change is a **command** (`placeOrder`, `cancelOrder`, `replaceOrder`, `deposit`, `addMarket`, `resolveMarket`, …). A command either succeeds completely or throws before changing anything. On success the engine reports:
 
-| Kind | Where | Examples | Why there |
-|---|---|---|---|
-| **Server state, request/response** | TanStack Query | market list, market detail, history, leaderboard, receipts | caching, dedupe, retries, `keepPreviousData` for chart range switches |
-| **Server state, streaming** | Live stores (`KeyedStore`, `BookStore`, `TradesStore`) read via `useSyncExternalStore` | tickers, order books, trade tapes, price feed | many updates per second; per-key subscriptions so only the affected component renders |
-| **Account state** | Pushed over the `account` channel **into** the TanStack Query cache (`setQueryData` + `mergePortfolio`) | balances, open orders, positions, activity | one source of truth for every portfolio consumer; select functions limit re-renders |
-| **UI state** | Zustand / component state | in-flight orders, settings, wallet connection, dialogs, toasts | never mixed with server data |
-| **URL state** | React Router search params | home filters (`?cat=&q=&sort=`), portfolio tab | shareable, survives reload, back button works |
+- the command and its exact arguments (`onCommand`), which is replayable;
+- the journal entries it produced (`onJournal`): double-entry transfers between ledger accounts;
+- the change events it emitted (`onEvents`): orders, trades, positions, markets, activity.
 
-Financial logic lives **only** in the engine. The UI's `quoteOrder()` mirrors the engine's rules to preview a trade, and a test asserts the preview equals what the engine actually charges.
+Given the same command sequence, the engine produces the same state, ids and journal. A property test replays random command logs and checks the result is byte-identical. Hosts rely on this for persistence and recovery.
 
-## Data flow: placing an order
+## State model in the browser
+
+| Kind | Where | Why |
+|---|---|---|
+| Request/response server state | TanStack Query | caching, dedupe, retries, `keepPreviousData` for chart ranges |
+| Streaming server state | `KeyedStore` / `BookStore` / `TradesStore` via `useSyncExternalStore` | many updates per second; components subscribe to exactly one key |
+| Account state | `account` channel → merged into the Query cache | one source of truth for every portfolio consumer |
+| UI state | Zustand / component state | pending orders, settings, wallet connection, dialogs |
+| URL state | search params | shareable filters, back button works |
+
+Money is computed only in the engine. The ticket's preview (`quoteOrder`) mirrors the engine's rules, and a test asserts the preview equals what the engine charges.
+
+## Placing an order (server mode)
 
 ```mermaid
 sequenceDiagram
   participant T as TradeTicket
-  participant M as usePlaceOrder (TanStack mutation)
   participant C as ExchangeClient
-  participant S as ExchangeServer (worker)
-  participant E as Exchange
+  participant G as WS gateway
+  participant X as ExchangeCore / Exchange
+  participant S as PgStore
+  participant DB as PostgreSQL
 
-  T->>T: quoteOrder() from live book (preview, validation)
-  T->>M: mutate({clientOrderId, …, price: slippage guard})
-  M->>M: add "Submitting…" row (optimistic)
-  M->>C: rpc('placeOrder')
-  C->>S: {t:'rpc', id, method, params}
-  S->>S: rate limit (token bucket)
-  S->>E: placeOrder()
-  E->>E: idempotency → validate → reserve → match → rest/IOC
-  E-->>S: result + events
-  S-->>C: {t:'res', ok, result}
-  S->>S: persist soon (user action)
-  Note over S: next 100ms flush
-  S-->>C: delta account (orders, positions, activity)
-  S-->>C: delta book:<id>, trades:<id>, ticker
-  C->>C: queue → apply once per animation frame
-  M->>M: remove pending row, toast fill result
+  T->>T: quoteOrder() preview + validation
+  T->>C: rpc('placeOrder', {clientOrderId, …, price: slippage guard})
+  C->>G: {t:'rpc', …}
+  G->>X: Session.handle → zod validate → rate limit → auth check
+  X->>X: idempotency → validate → reserve → match (single thread)
+  X-->>S: onCommand / onJournal / onEvents (queued)
+  Note over S: batch closes after ≤ 20 ms
+  S->>DB: BEGIN; commands; projections; ledger_entries; COMMIT
+  S-->>X: commit resolved
+  X-->>C: {t:'res', ok, result}   (only after commit)
+  Note over X: next 100 ms flush
+  X-->>C: deltas: account (incl. makerFills), book level diffs, trades, ticker
 ```
+
+If the commit fails, memory is ahead of the database: the store rejects all waiting RPCs and the process exits. The next boot rebuilds from the last checkpoint plus the command log (crash-only design).
 
 ## Real-time protocol
 
-Every channel starts with a **snapshot** (seq = 1) and continues with **deltas** (seq + 1). The client discards duplicates, and on any gap it unsubscribes and resubscribes to get a fresh snapshot. Going offline fails in-flight RPCs with `DISCONNECTED`; reconnecting resubscribes every channel. Details: [API.md](API.md).
+Every channel starts with a snapshot (`seq` 1), then deltas (`seq` + 1). Clients drop duplicates and resubscribe on a gap. All deltas carry absolute values (set level / entry / row), so a delta that overlaps a just-received snapshot is harmless. The core computes each changed stream **once per flush** and fans it out with per-session sequence numbers. Details: [API.md](API.md).
 
-Batching happens at two levels:
+The WebSocket transport reconnects with full-jitter exponential backoff (0.5 s to 30 s), pings every 10 s, and treats 25 s of silence as a dead link. After any reconnect the client resubscribes every channel. The worker transport has the same semantics without the network.
 
-1. **Server coalescing.** Engine events only mark channels dirty; `flush()` runs every 100 ms and emits at most one delta per subscribed channel. For order books it sends **level diffs** (`[side, price, shares]`, 0 = remove) computed against what that client last received.
-2. **Client frame batching.** Inbound messages queue and apply once per `requestAnimationFrame` (a timer when the tab is hidden).
+## Concurrency
 
-## Why a Web Worker instead of a server?
+Matching is single-threaded: in the worker by construction, in Node because each RPC's engine call is synchronous. Commands are totally ordered by the in-memory sequencer before they are persisted, so there are no row locks and no lost updates. Durable acknowledgement comes from group commit. Scaling beyond one process would partition markets across sequencers; see [INTERVIEW_GUIDE.md](INTERVIEW_GUIDE.md).
 
-- **Fully functional with zero hosting.** Anyone can open the link and trade; nothing sleeps, no cold starts, no secrets.
-- **Main thread stays free.** Matching, simulation (bots trade continuously), JSON-free structured cloning to IndexedDB: none of it competes with rendering.
-- **Same shape as production.** Snapshot/delta channels, RPC with error codes, idempotency keys, rate limits, nonce auth and on-chain verification are all implemented as a backend would implement them.
+## Why Redis is not used
 
-The cost is that each browser has its own exchange: users don't trade with one another. That's disclosed in the UI.
-
-### Swapping in a real backend
-
-`ExchangeClient` depends only on the `Transport` interface (`send`, `onMessage`, `close`). A WebSocket transport is ~20 lines: `JSON.stringify` on send, `JSON.parse` on message, and reconnect calling `setNetwork({ offline })`. The worker's `ExchangeServer` can run unchanged in Node behind `ws`. The persistence calls (`snapshot()`) are the seam for a real database; [DATA_MODEL.md](DATA_MODEL.md) maps each entity to PostgreSQL tables.
-
-## One exchange per browser
-
-The exchange persists to IndexedDB, so two tabs would overwrite each other. `main.tsx` takes a **Web Lock** (`navigator.locks`). A second tab shows "PULSE is open in another tab" with *Use here*, which steals the lock; the original tab closes its worker and shows "moved to another tab".
+With one sequencer process there is no cross-process fan-out or shared rate-limit state to coordinate, so Redis would add an operational dependency without a job. It becomes useful when multiple WebSocket gateways front one or more sequencers (pub/sub fan-out, shared token buckets). That design is described, not built.
 
 ## Code splitting
 
 | Chunk | Loaded when |
 |---|---|
-| `react`, `router`, `vendor`, `wallet-standard`, entry | first paint |
-| `MarketPage`, `PortfolioPage`, … | route visited |
-| `charts` (Lightweight Charts, 53 KB gz) | market page opens |
-| `solana` (@solana/kit, 12.6 KB gz) | Wallet page, or the moment a receipt is recorded (`import('./solana')`) |
-| `worker` | at startup, off the main thread |
+| react, router, vendor, wallet-standard, entry | first paint (142 KB gz total) |
+| page chunks | route visited |
+| `charts` (Lightweight Charts) | market page |
+| `solana` (@solana/kit) | Wallet page, or when recording a receipt |
+| `zod` + WebSocket transport | server-mode builds only |
+| `worker` | demo mode, off the main thread |

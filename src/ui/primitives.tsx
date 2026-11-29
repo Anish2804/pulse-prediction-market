@@ -144,7 +144,12 @@ export function Dialog({ open, onClose, title, children, description, wide }: { 
   useEffect(() => {
     const d = ref.current;
     if (!d) return;
-    if (open && !d.open) d.showModal?.();
+    if (open && !d.open) {
+      d.showModal?.();
+      // showModal() focuses the first focusable element (the close button). Move focus to the
+      // element marked as the dialog's primary action instead, so Enter does the expected thing.
+      d.querySelector<HTMLElement>('[data-autofocus]')?.focus();
+    }
     if (!open && d.open) d.close();
   }, [open]);
   return (

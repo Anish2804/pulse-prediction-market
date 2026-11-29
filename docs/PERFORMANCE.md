@@ -1,78 +1,109 @@
 # Performance
 
-Every claim here links to a measurement file in [`measurements/`](measurements). Numbers are from one machine (Windows 11, Node 24, Chromium 1255 via Playwright) and will vary on others.
+Every number links to a file in [`measurements/`](measurements). Environment unless stated: Windows 11 laptop, Intel Core i5-1135G7 (4 cores / 8 threads), Node 24.19, Chromium 159 via Playwright, production build served by `vite preview`, `?feed=sim` (no external network). This laptop's throughput varies up to ~2× between runs with thermal state, so comparisons are made within one session.
 
 ## Techniques
 
 | Technique | Where | Why |
 |---|---|---|
-| Exchange in a Web Worker | `server/worker.ts` | matching, bots, persistence never block rendering |
-| Server-side coalescing | `ExchangeServer.flush()` every 100 ms | 500 engine events → ≤ 1 message per channel |
-| Book level diffs | `flush()` | send changed `(side, price)` levels, not the whole book |
-| Frame batching | `ExchangeClient.schedule()` | apply all queued messages once per frame |
-| Per-key subscriptions | `useTicker(id)` via `useSyncExternalStore` | a price change re-renders one card, not the grid |
-| `memo` rows | `MarketCard`, `BookRow`, `TradeRow`, `PositionRow`, `OrderRow` | only rows whose props change re-render |
-| Chart outside React | `PriceChart` subscribes to the ticker store → `series.update()` in rAF | no React work for live chart points |
-| TanStack Query | `select` slices (`usePortfolio(p => p.account.cashMicro)`), `initialData` from the list cache, `keepPreviousData` | navbar re-renders only when cash changes; instant market page from a card; no chart flash on range change |
-| Sorting snapshot | Home sorts when filters change, not per tick | stable layout, no churn |
+| Exchange off the main thread | Web Worker (demo) / server | matching, bots and persistence never block rendering |
+| Server-side coalescing | `ExchangeCore.flush()` every 100 ms | many engine events → ≤ 1 delta per channel per session |
+| Compute once, fan out | core flush | ticker entries and book diffs computed once, sent to every subscriber |
+| Book level diffs | flush | changed `(side, price)` levels only |
+| Frame batching | `ExchangeClient` | queued messages applied once per animation frame |
+| Per-key subscriptions | `useTicker(id)` via `useSyncExternalStore` | one price change re-renders one card |
+| `memo` rows | cards, book, tape, positions, orders | unchanged rows skip rendering |
+| Chart outside React | `PriceChart` → `series.update()` in rAF | live points cause no React work |
+| Query `select` slices | `usePortfolio(p => p.account.cashMicro)` | the navbar re-renders only when cash changes |
+| Stable grid order | `HomePage` | late-arriving markets append; no reflow under the cursor |
+| Reserved layout | `scrollbar-gutter: stable`, measured rail height, fixed-width stats, preloaded font | no layout shift |
+| Route + vendor splitting | `routes.tsx`, `manualChunks` | chart, Solana SDK, zod and WebSocket transport off first paint |
 | One shared clock | `useServerNow()` | one interval for every countdown |
-| Route + vendor splitting | `routes.tsx`, `manualChunks` | chart (53 KB gz) and Solana SDK (12.6 KB gz) off the first load |
-| `content-visibility: auto` | long tables | browser skips off-screen rows |
-| Reserved layout | `scrollbar-gutter: stable`, fixed-height live rail with skeletons | no layout shift |
-| Single ticket mount | `useMediaQuery` instead of CSS-hidden duplicates | no hidden component doing work |
+| `content-visibility: auto` | long tables | off-screen rows skipped |
+| Journal objects only when consumed | `Exchange.move()` | demo mode doesn't pay for persistence it doesn't use |
 
-## Measured results
+## Results
 
-### Lighthouse 12.8.2 (production build, `vite preview`, `?feed=sim`)
+### Lighthouse 12.8.2, median of 3 runs per preset ([`lighthouse-summary.json`](measurements/lighthouse-summary.json))
 
-`lighthouse-summary-before.json` → `lighthouse-summary.json`
-
-| | Perf | A11y | Best pr. | SEO | FCP | LCP | TBT | CLS |
+| | Perf | A11y | BP | SEO | FCP | LCP | TBT | CLS |
 |---|---|---|---|---|---|---|---|---|
-| Desktop, before | 76 | 100 | 100 | 82 | 0.5 s | 0.6 s | 0 ms | **0.958** |
-| Desktop, after | **100** | 100 | 100 | **100** | 0.5 s | 0.6 s | 0 ms | **0.038** |
-| Mobile, before | 77 | 96 | 100 | 82 | 2.4 s | 2.5 s | 120 ms | **0.312** |
-| Mobile, after | **87** | **100** | 100 | **100** | 2.3 s | 2.5 s | 350 ms | **0.022** |
+| Desktop | **97** (96–97) | 100 | 100 | 100 | 0.44 s | 0.70 s | 143 ms | 0.004 |
+| Mobile (slow 4G, 4× CPU) | **69** (68–69) | 100 | 100 | 100 | 1.63 s | 2.94 s | **1,352 ms** | 0 |
 
-What changed between the runs:
-- **CLS (desktop 0.947 of the total):** the vertical scrollbar appeared once content loaded, narrowing the viewport and shifting every centred container. Fixed with `scrollbar-gutter: stable`.
-- **CLS (mobile 0.29):** the "Live now" rail was inserted above the grid after data arrived. It now reserves its height with skeleton cards.
-- **A11y/SEO:** the mobile wallet link got an accessible name, "Learn more" became "About this demo", and `robots.txt` was added.
+History on the home page ([`lighthouse-summary-before.json`](measurements/lighthouse-summary-before.json) is the first-version baseline):
 
-Mobile TBT went from 120 ms to 350 ms between the two runs with no relevant code change. Lighthouse's simulated throttling is noisy for TBT, and both values are reported as measured. The remaining mobile cost is React + app initialisation on a 4×-throttled CPU.
+| Change | Effect (measured) |
+|---|---|
+| `scrollbar-gutter: stable` + reserved live rail (first version) | desktop CLS 0.958 → 0.038 |
+| zod moved out of the first-paint `vendor` chunk | initial JS 165.8 → 142.2 KB gz; mobile TBT 780 → 420 ms in the same session |
+| Stable grid order + measured rail height + font preload + fixed-width stats | real-browser CLS (5 loads) 0.003–0.112 → **0.0025** every run ([`cls-real-browser.json`](measurements/cls-real-browser.json)) |
 
-### Initial JavaScript
+### Initial JavaScript ([`bundle-*.json`](measurements))
 
-`bundle-before.json`, `bundle-after.json` (`node scripts/measure-bundle.mjs`, gzip level 9, every file `index.html` loads before first render):
+`node scripts/measure-bundle.mjs` gzips (level 9) every script `index.html` loads before first render.
 
-| | JS gzip | JS raw |
-|---|---|---|
-| Solana SDK grouped with Wallet Standard (preloaded) | 151.1 KB | 476.8 KB |
-| Wallet Standard split into its own 2 KB chunk; SDK lazy | **138.6 KB** | **436.3 KB** |
+| Build | JS gzip |
+|---|---|
+| First version, Solana SDK preloaded | 151.1 KB |
+| SDK lazy | 138.6 KB |
+| Current (adds depth chart, dashboard, recent markets, server-mode support) | **142.2 KB** |
 
-### Rendering under load
+Lazy chunks: worker 62.8 KB, charts 53.0 KB, Solana SDK 12.6 KB, market page 6.8 KB.
 
-`frame-batching.json` (`npm run perf`): market page (book + tape + chart + ticket live), simulation at *Stress*, **4× CPU throttle**, 10 s window.
+### Rendering under load ([`frame-batching.json`](measurements/frame-batching.json))
 
-| Mode | Avg FPS | p95 frame | Frames > 33 ms | Long tasks |
+Market page (book + depth + tape + chart + ticket live), simulation at *Stress* (~12× normal order flow), **4× CPU throttle**, 10 s per run, 3 runs per mode, medians:
+
+| Client frame batching | Avg FPS | p95 frame | Frames > 33 ms | Long-task time |
 |---|---|---|---|---|
-| Frame batching off (`?batch=off`) | 58.4 | 16.8 ms | 1.2% | 1 (55 ms) |
-| Frame batching on (default) | 58.7 | 16.8 ms | 0.7% | 2 (116 ms) |
+| Off (`?batch=off`) | 45.8 | 50.0 ms | 8.1% | 1,584 ms |
+| On (default) | **49.0** | **33.4 ms** | **5.8%** | 1,577 ms |
 
-**Honest reading:** client-side frame batching makes no meaningful difference here, because the worker already coalesces everything into ≤ 1 delta per channel per 100 ms, so only a handful of messages arrive per frame. The client-side batch is a safety net for a real network, where packets can arrive in bursts. What carries the result is server-side coalescing plus fine-grained subscriptions: the page holds ~58–59 fps under stress on a throttled CPU.
+In the first version (fewer live components) batching showed no measurable difference (58.4 vs 58.7 fps). With the depth chart and stats added, it now cuts p95 frame time by a third. Long-task time is similar in both modes, because most main-thread work is rendering, which batching doesn't reduce.
 
-### Engine throughput
+### Interaction latency ([`interaction-latency.json`](measurements/interaction-latency.json))
 
-`engine-throughput.json` (`npm run bench`): 5,000 random orders per round (70% limit, 30% market) from 8 accounts into one book, 7 rounds, Node 24.19:
+Event Timing API, max duration per interaction, 30 interactions per run (ticket toggles and tab switches) under the same *Stress* load and 4× throttle, 3 runs: **p75 80 ms, p98 200 ms** (median across runs). Web Vitals INP ≈ p98 here, which sits at the "good" threshold (200 ms) under deliberately harsh conditions. Interactions under 16 ms are not reported by browsers and are counted as 16 ms.
 
-**≈160,700 orders/s** (median 31.1 ms per 5,000 orders, 6.2 µs/order), ~4,200 fills per round, invariants verified after each round.
+### Memory ([`memory-sustained.json`](measurements/memory-sustained.json))
 
-## How to reproduce
+Market page at *Stress* for 3 minutes, sampled every 10 s, GC forced at start and end: main-thread JS heap **6.1 MB → 8.1 MB peak → 7.1 MB after GC**. Stores and tapes are capped (60 trades per tape, 600 activity rows, 4,000 chart points), so growth is bounded. The worker's heap is separate and not included.
+
+### Matching engine ([`engine-ab.json`](measurements/engine-ab.json))
+
+Same machine, same harness, back to back: 5,000 random orders per round, median of 7.
+
+| Pass | Original engine | Journaled ledger + command log |
+|---|---|---|
+| 1 | 48,248 orders/s | 46,017 orders/s |
+| 2 | 107,174 orders/s | 77,211 orders/s |
+
+The auditability layer costs **0–28%** of raw matching throughput. Either figure is orders of magnitude above what the UI or a single server needs.
+
+### Server order latency ([`server-latency.json`](measurements/server-latency.json))
+
+Real WebSocket client → validation → matching → **durable group commit** → reply, on **PGlite** (PostgreSQL compiled to WebAssembly, single connection), so absolute numbers are not representative of a production PostgreSQL server:
+
+| Scenario | Result |
+|---|---|
+| Sequential, 300 orders | p50 **36.8 ms**, p95 47.4 ms, p99 64.4 ms (dominated by the 20 ms commit window) |
+| 8 clients × 100 orders all in flight | 1,055 orders/s; p50 714 ms (queueing behind single-connection commits) |
+| Group commit | 304 commits, 3.7 commands per commit on average |
+| Invariants afterwards | OK |
+
+## Known limitations and next steps
+
+1. **Mobile TBT ~1.35 s** (Lighthouse, 4× CPU). The home page renders ~25 market cards plus the live rail on first load, and the app shell, router and query setup all run before first interaction. Next: render below-the-fold cards progressively (or virtualise), defer the live rail until idle, and server-render the market list (an SSR/static shell would also cut LCP).
+2. **p98 interaction ~200 ms under stress**: most cost is rendering the order book, depth chart and tape on every flush. Next: throttle the depth chart to 4 Hz and move book aggregation for display into the worker.
+3. Server numbers on PGlite are not production numbers; the CI PostgreSQL job proves correctness, not speed.
+
+## Reproduce
 
 ```bash
-npm run build && node scripts/measure-bundle.mjs after
-npm run bench
-npm run perf
+npm run build && node scripts/measure-bundle.mjs final
+npm run bench                                    # engine + server latency
+npm run perf                                     # rendering, interaction latency, memory (~6 min)
 npx vite preview --port 4173 &
-CHROME_PATH=<chromium> npx lighthouse@12 "http://localhost:4173/?feed=sim" --preset=desktop --output=json --output-path=docs/measurements/lighthouse-desktop.json
+CHROME_PATH=<chromium> npx lighthouse@12 "http://localhost:4173/?feed=sim" --preset=desktop --output=json --output-path=lh.json
 ```

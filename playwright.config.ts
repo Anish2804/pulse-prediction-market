@@ -10,7 +10,7 @@ export default defineConfig({
   expect: { timeout: 10_000 },
   fullyParallel: false,
   // Performance measurements are opt-in: PERF=1 npx playwright test --grep @perf --project=desktop
-  ...(process.env.PERF ? {} : { grepInvert: /@perf/ }),
+  ...(process.env.PERF || process.env.npm_lifecycle_event === 'perf' ? {} : { grepInvert: /@perf/ }),
   workers: 1,
   retries: process.env.CI ? 1 : 0,
   reporter: process.env.CI ? [['github'], ['html', { open: 'never' }]] : 'list',

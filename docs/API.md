@@ -1,89 +1,93 @@
-# API: wire protocol
+# API
 
-Types live in [`src/server/protocol.ts`](../src/server/protocol.ts). Messages are structured-cloned over `postMessage` today; over a real socket they would be the same objects as JSON.
+Types: [`src/server/protocol.ts`](../src/server/protocol.ts). Runtime validation: [`src/server/schemas.ts`](../src/server/schemas.ts) (zod). The same protocol runs over `postMessage` (demo) and WebSocket JSON (server, `ws://host:8787/ws`).
 
-## Envelope
+## WebSocket envelope
 
 ```ts
 // client → server
-{ t: 'rpc',   id: number, method: RpcMethod, params: unknown }
-{ t: 'sub',   channel: Channel }
+{ t: 'rpc',   id: number, method: RpcMethod, params?: object }
+{ t: 'sub',   channel: Channel }      // ticker | account | feed | book:<market> | trades:<market>
 { t: 'unsub', channel: Channel }
+{ t: 'auth',  token: string }         // bind this connection to a signed-in session
+{ t: 'ping',  ts: number }            // heartbeat
 
 // server → client
-{ t: 'ready', serverTime: number, restored: boolean }       // handshake; client derives clock offset
-{ t: 'res',   id, ok: true,  result }
-{ t: 'res',   id, ok: false, error: { code, message } }
-{ t: 'snap',  channel, seq: 1, data }                        // full state
-{ t: 'delta', channel, seq: n, data }                        // n = previous + 1
+{ t: 'ready', serverTime, restored, mode: 'demo' | 'server' }
+{ t: 'authed', accountId: string | null }
+{ t: 'res', id, ok: true, result } | { t: 'res', id, ok: false, error: { code, message } }
+{ t: 'snap',  channel, seq: 1, data }
+{ t: 'delta', channel, seq, data }    // seq = previous + 1
+{ t: 'pong',  ts }
 ```
 
-**Client rules:** ignore `seq ≤ last` (duplicate); on `seq > last + 1` (gap), unsubscribe and resubscribe, which yields a fresh snapshot. RPCs time out after 10 s (`TIMEOUT`); going offline fails pending RPCs (`DISCONNECTED`).
+Server limits: 16 KB per message, 20 connections per IP, 64 subscriptions per connection, ping every 15 s (dead connections terminated), slow consumers (> 4 MB buffered) disconnected. Browser connections must come from an allowed `Origin`.
+
+Client rules: drop deltas with `seq ≤ last`; on a gap, unsubscribe and resubscribe (fresh snapshot); RPCs time out after 10 s; on disconnect pending RPCs fail with `DISCONNECTED`, and after reconnect every channel is resubscribed.
 
 ## RPC methods
 
-| Method | Params | Result | Notes |
+| Method | Params | Result | Auth / notes |
 |---|---|---|---|
-| `listMarkets` | – | `MarketSummary[]` | market + ticker + trade count + open interest |
-| `getMarket` | `{ idOrSlug }` | `{ summary, fees: { takerBps, makerBps } }` | `MARKET_NOT_FOUND` |
-| `getHistory` | `{ marketId, range: '1H'\|'6H'\|'1D'\|'1W'\|'ALL' }` | `{ points, candles }` | points downsampled to ≤ 600 |
-| `placeOrder` | `PlaceOrderInput` | `{ order, fills, duplicate }` | rate-limited 12 burst / 6 per s; `clientOrderId` 8–64 chars required |
-| `cancelOrder` | `{ orderId }` | `Order` | owner only; limit orders that are OPEN/PARTIAL |
+| `listMarkets` | – | `MarketSummary[]` | |
+| `getMarket` | `{ idOrSlug }` | `{ summary, fees }` | |
+| `getHistory` | `{ marketId, range: 1H\|6H\|1D\|1W\|ALL }` | `{ points, candles }` | points ≤ 600 |
+| `placeOrder` | `PlaceOrderInput` | `{ order, fills, duplicate }` | signed in (server); order rate limit |
+| `cancelOrder` | `{ orderId }` | `Order` | owner only |
+| `replaceOrder` | `{ orderId, clientOrderId, price?, shares? }` | `{ cancelled, placed }` | atomic; owner only |
 | `cancelAll` | `{ marketId? }` | `{ cancelled }` | |
-| `getPortfolio` | – | `PortfolioSnapshot` | account, positions (with marks), open orders, history, activity, totals |
-| `deposit` | `{ amountMicro }` | `Account` | demo USDC, $5–$10,000 |
-| `leaderboard` | `{ by: 'pnl'\|'volume' }` | `LeaderboardRow[]` | market makers excluded |
-| `authNonce` | `{ address, origin }` | `{ nonce, message, expiresAt }` | server-built SIWS message |
-| `authVerify` | `{ address, message, signature: number[] }` | `Session` | Ed25519; nonce single-use |
-| `authSession` | `{ token }` | `Session \| null` | |
-| `authLogout` | `{ token }` | `{ ok }` | |
-| `receiptPayload` | `{ tradeId }` | `{ memo, tradeHash }` | own trades only |
-| `registerReceipt` | `{ token, tradeId, signature }` | `Receipt` | requires session; verifies on Devnet |
-| `listReceipts` | – | `Receipt[]` | |
-| `setIntensity` | `{ intensity }` | – | demo control |
-| `forceResolve` | `{ marketId, outcome: 'YES'\|'NO'\|'VOID' }` | – | demo control |
-| `stats` | – | `ServerStats` | tick time, events/s, messages/s, trades/min |
+| `getPortfolio` | – | `PortfolioSnapshot` | |
+| `deposit` | `{ amountMicro }` | `Account` | demo USDC $5–$10,000; server: ≤ $2,000 per 24 h |
+| `leaderboard` | `{ by: pnl\|volume }` | `LeaderboardRow[]` | top 100; market makers excluded |
+| `authNonce` | `{ address, origin }` | `{ nonce, message, expiresAt }` | origin must be allowed (server) |
+| `authVerify` | `{ address, message, signature: number[64] }` | `Session` | binds the connection; creates the account on first sign-in |
+| `authSession` / `authLogout` | `{ token }` | `Session \| null` / `{ ok }` | |
+| `receiptPayload` | `{ tradeId }` | `{ memo, tradeHash }` | own trades |
+| `registerReceipt` | `{ token, tradeId, signature }` | `Receipt` | session must match account; verified on Devnet |
+| `listReceipts` | – | `Receipt[]` | own receipts (server) |
+| `setIntensity`, `forceResolve`, `resetDemo` | – | – | demo controls; **forbidden on a server** unless `PULSE_DEMO_CONTROLS=1` |
+| `stats` | – | `ServerStats` | |
 
-### `PlaceOrderInput`
-
-```ts
-{ clientOrderId: string; marketId: string; outcome: 'YES'|'NO'; side: 'BUY'|'SELL'; type: 'LIMIT'|'MARKET';
-  price?: number;        // LIMIT: required (1–99, own-outcome cents). MARKET: optional worst acceptable price
-  shares?: number;       // LIMIT, MARKET SELL
-  amountMicro?: number } // MARKET BUY: dollars incl. fees
-```
-
-Examples:
+`PlaceOrderInput`:
 
 ```json
-{ "clientOrderId": "web-3f1c…", "marketId": "btc-above", "outcome": "YES", "side": "BUY", "type": "MARKET", "amountMicro": 10000000, "price": 55 }
-{ "clientOrderId": "web-9a0d…", "marketId": "btc-above", "outcome": "NO",  "side": "BUY", "type": "LIMIT",  "price": 44, "shares": 50 }
+{ "clientOrderId": "web-3f1c…", "marketId": "btc-above", "outcome": "YES", "side": "BUY",
+  "type": "MARKET", "amountMicro": 10000000, "price": 55 }
 ```
+
+`price` is required for LIMIT; for MARKET it is the worst acceptable price. `shares` is for LIMIT and MARKET SELL; `amountMicro` for MARKET BUY (includes fees).
 
 ## Channels
 
 | Channel | Snapshot | Delta |
 |---|---|---|
-| `ticker` | `Record<marketId, TickerEntry>` (price, bid, ask, 24h change, volume, status, live score) | changed entries only |
-| `book:<marketId>` | `{ bids, asks }` all levels, YES-priced | `[{ side, price, shares, orders }]`; `shares: 0` removes the level |
-| `trades:<marketId>` | last 60 public trades (`mine` flag, no account ids) | new trades, newest first |
-| `account` | `PortfolioSnapshot` | `{ account?, orders?, positions?, activity? }` merged by id |
-| `feed` | `{ mode: 'connecting'\|'live'\|'simulated', prices }` | same shape |
+| `ticker` | all markets: price, bid, ask, 24h change, volume, liquidity ±5¢, status, live score | changed entries |
+| `book:<id>` | all levels (YES-priced) | `[{ side, price, shares, orders }]`, shares 0 removes |
+| `trades:<id>` | last 60 public trades (`mine` flag) | new trades |
+| `account` | `PortfolioSnapshot`, or `null` when signed out | `{ account?, orders?, positions?, activity?, makerFills? }` |
+| `feed` | `{ mode, prices }` | same shape |
 
-At most one delta per channel per 100 ms flush.
+`makerFills` states explicitly when one of your resting orders filled (order id, price, shares, filled/total), so clients do not have to infer it.
+
+## REST (server mode, read-only)
+
+All responses carry `x-request-id` and strict security headers. Only `GET`/`OPTIONS`; request bodies are rejected (413). CORS is allowed only for configured origins.
+
+| Endpoint | Auth | Notes |
+|---|---|---|
+| `GET /healthz` | – | liveness |
+| `GET /readyz` | – | database reachable and persistence healthy (503 otherwise) |
+| `GET /metrics` | Bearer `METRICS_TOKEN` if set | Prometheus text format |
+| `GET /api/v1/markets?status=&category=&limit=&cursor=` | – | keyset pagination |
+| `GET /api/v1/markets/:idOrSlug` | – | summary + fee rates |
+| `GET /api/v1/markets/:id/trades?limit=&cursor=` | – | from PostgreSQL |
+| `GET /api/v1/me` | Bearer session token | account + totals |
+| `GET /api/v1/me/orders?status=open\|closed\|all` | Bearer | paginated |
+| `GET /api/v1/me/activity` | Bearer | paginated |
+| `GET /api/v1/me/ledger` | Bearer | your journal entries (`cash:` / `locked:` accounts) |
+
+Paginated responses: `{ "data": [...], "nextCursor": "…" | null }`. Errors: `{ "error": { "code", "message", "requestId" } }`.
 
 ## Error codes
 
-| Code | Meaning |
-|---|---|
-| `MARKET_NOT_FOUND`, `MARKET_NOT_OPEN` | unknown market / closed for trading |
-| `INVALID_PRICE`, `INVALID_SIZE` | price not 1–99 integer; shares/amount invalid |
-| `BELOW_MIN_ORDER`, `ABOVE_MAX_ORDER` | outside $4–$50 |
-| `INSUFFICIENT_BALANCE`, `INSUFFICIENT_SHARES` | cannot cover reservation / not enough shares |
-| `NO_LIQUIDITY`, `PRICE_MOVED` | nothing to trade against / only beyond the slippage guard |
-| `ORDER_NOT_FOUND`, `ORDER_NOT_CANCELLABLE`, `FORBIDDEN` | cancel errors (incl. cancel-after-fill race) |
-| `AUTH_NONCE_INVALID`, `AUTH_MESSAGE_INVALID`, `AUTH_SIGNATURE_INVALID`, `UNAUTHENTICATED` | sign-in failures |
-| `RECEIPT_DUPLICATE`, `RECEIPT_INVALID` | receipt registration |
-| `RATE_LIMITED` | token bucket empty |
-| `INTERNAL` | unexpected error; message never leaks internals |
-| `TIMEOUT`, `DISCONNECTED` | client-side transport errors |
+`MARKET_NOT_FOUND`, `MARKET_NOT_OPEN`, `INVALID_PRICE`, `INVALID_SIZE`, `BELOW_MIN_ORDER`, `ABOVE_MAX_ORDER`, `INSUFFICIENT_BALANCE`, `INSUFFICIENT_SHARES`, `NO_LIQUIDITY`, `PRICE_MOVED`, `ORDER_NOT_FOUND`, `ORDER_NOT_CANCELLABLE`, `FORBIDDEN`, `AUTH_NONCE_INVALID`, `AUTH_MESSAGE_INVALID`, `AUTH_SIGNATURE_INVALID`, `UNAUTHENTICATED`, `RECEIPT_DUPLICATE`, `RECEIPT_INVALID`, `RATE_LIMITED`, `BAD_REQUEST` (schema validation), `INTERNAL` (never leaks internals), and client-side `TIMEOUT`, `DISCONNECTED`.

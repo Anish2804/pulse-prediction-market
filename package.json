@@ -18,11 +18,11 @@
     "test:coverage": "vitest run --coverage",
     "e2e": "playwright test",
     "check": "npm run typecheck && npm run lint && npm run test",
-    "bench": "BENCH=1 vitest run",
-    "perf": "PERF=1 playwright test --grep @perf --project=desktop",
+    "bench": "vitest run",
+    "perf": "playwright test --grep @perf --project=desktop",
     "build:server": "vite build -c vite.server.config.ts && node scripts/copy-migrations.mjs",
     "server": "node dist-server/main.js",
-    "server:dev": "npm run build:server && DATABASE_URL=pglite:.pglite PULSE_FEED=sim node dist-server/main.js"
+    "server:dev": "npm run build:server && node --env-file=server/dev.env dist-server/main.js"
   },
   "devDependencies": {
     "@axe-core/playwright": "^4.14.1",

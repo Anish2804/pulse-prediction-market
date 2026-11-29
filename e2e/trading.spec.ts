@@ -100,6 +100,30 @@ test.describe('trading journey', () => {
   });
 });
 
+test.describe('keyboard-only trading', () => {
+  test('place and confirm an order without a mouse', async ({ page }) => {
+    await openFresh(page);
+    await openFirstEventMarket(page);
+    await page.locator('body').press('a'); // shortcut: focus the amount field
+    const amount = page.getByRole('textbox', { name: 'Amount' });
+    await expect(amount).toBeFocused();
+    await amount.press('Control+a');
+    await page.keyboard.type('10');
+    await page.keyboard.press('Enter'); // submits the ticket form
+    const dialog = page.getByRole('dialog', { name: 'Confirm order' });
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByRole('button', { name: 'Confirm buy' })).toBeFocused(); // focus moved into the dialog
+    await page.keyboard.press('Enter');
+    await expect(page.getByRole('status').filter({ hasText: 'Order filled' })).toBeVisible();
+    await expect(dialog).toBeHidden();
+    // Escape-to-close and focus trap are native <dialog> behaviour; verify Escape closes it.
+    await page.keyboard.press('Enter');
+    await expect(dialog).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(dialog).toBeHidden();
+  });
+});
+
 test.describe('real-time resilience', () => {
   test('offline pauses trading; reconnect resyncs from a snapshot', async ({ page }) => {
     await openFresh(page);

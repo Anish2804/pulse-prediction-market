@@ -6,6 +6,8 @@ import { fileURLToPath, URL } from 'node:url';
 
 // GitHub Pages serves the app from /<repo-name>/. Locally and in tests we use '/'.
 const base = process.env.PULSE_BASE ?? '/';
+// Benchmarks: `npm run bench` (cross-platform via npm's script name) or BENCH=1.
+const isBench = Boolean(process.env.BENCH) || process.env.npm_lifecycle_event === 'bench';
 
 /**
  * Content Security Policy for production builds. GitHub Pages can't send headers, so it is
@@ -68,9 +70,9 @@ export default defineConfig({
     globals: true,
     setupFiles: ['./src/test/setup.ts'],
     // Benchmarks are opt-in (BENCH=1) so the normal suite stays fast.
-    include: process.env.BENCH ? ['src/**/*.bench.ts', 'server/**/*.bench.ts'] : ['src/**/*.test.{ts,tsx}', 'server/**/*.test.ts'],
+    include: isBench ? ['src/**/*.bench.ts', 'server/**/*.bench.ts'] : ['src/**/*.test.{ts,tsx}', 'server/**/*.test.ts'],
     testTimeout: 30_000,
-    environment: process.env.BENCH ? 'node' : 'jsdom',
+    environment: isBench ? 'node' : 'jsdom',
     coverage: { provider: 'v8', include: ['src/**'], exclude: ['src/test/**', '**/*.test.*'] },
   },
 });

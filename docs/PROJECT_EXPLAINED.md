@@ -1,99 +1,82 @@
 # PULSE, explained from the ground up
 
-This walkthrough assumes you know some JavaScript and React and are new to trading systems.
+For someone who knows JavaScript and React and is new to trading systems.
 
-## 1. What is a prediction market?
+## 1. Prediction markets
 
-A market asks a YES/NO question: *"Will Bitcoin trade above $98,000 at close?"* You can buy **YES shares** or **NO shares**. When the market resolves, each winning share pays **$1.00** and each losing share pays **$0**.
+A market asks a YES/NO question ("Will Bitcoin trade above $61,000 at close?"). You buy **YES** or **NO** shares. At resolution a winning share pays **$1.00** and a losing share **$0**. If YES costs 56¢, the crowd is saying "about 56%". Buying YES at 56¢ is a bet that the true chance is higher.
 
-So if YES costs 56¢, the crowd is saying "about a 56% chance". If you think it's more likely than that, buying YES at 56¢ is a good bet: you pay 56¢ and might receive $1.
+## 2. The order book
 
-## 2. What is an order book?
+Prices come from traders. **Bids** are offers to buy ("YES at 54¢, 200 shares"); **asks** are offers to sell ("YES at 57¢"). The gap between the best bid and best ask is the **spread**. A **limit order** says "only at this price or better" and waits in the book; a **market order** says "now, at the best available prices". Better prices match first; at equal prices, the earlier order goes first (**price-time priority**). A trade happens at the price of the order that was already waiting (the **maker**); the arriving order (the **taker**) gets any improvement.
 
-Nobody sets the price; traders do. The **order book** lists:
+## 3. Mint and burn
 
-- **bids**: "I will buy YES at 54¢, 200 shares"
-- **asks**: "I will sell YES at 57¢, 150 shares"
+One YES plus one NO always pays exactly $1. So when Alice wants YES at 60¢ and Bob wants NO at 40¢, the exchange **mints** a new pair and holds the $1 as **collateral**. When two holders sell YES and NO for a combined $1, the pair is **burned** and the collateral paid out. That's why PULSE keeps a single book in YES prices: "buy NO at 40¢" is the same as "sell YES at 60¢" from the book's point of view.
 
-The gap between the best bid (54) and best ask (57) is the **spread**. When someone is willing to pay 57¢, their order **matches** the ask and a **trade** happens.
+## 4. Money without floats
 
-- A **limit order** says "only at this price or better" and waits in the book if it can't trade now.
-- A **market order** says "trade right now at whatever the best prices are".
+`0.1 + 0.2 !== 0.3` in JavaScript. On an exchange, tiny errors break the books, so PULSE stores USDC as integer **micro-USDC** (1 USDC = 1,000,000) and prices as whole cents.
 
-**Price-time priority:** better prices go first; at the same price, whoever arrived first goes first.
+## 5. The ledger: every dollar has a from and a to
 
-## 3. The YES/NO trick (mint and burn)
+Balances never change by direct assignment. Every change is a **transfer** between two named accounts: from Alice's `locked` funds to `clearing`, from `clearing` to the market's `collateral`, and so on. Each transfer is written to a **journal**. This is **double-entry bookkeeping**: money can only move, never appear or vanish. A function, `checkInvariants`, proves the books balance: all money equals all deposits, YES shares equal NO shares, and reservations match open orders. Tests run it after every step of thousands of random order sequences.
 
-Here's the insight that makes binary markets work: **one YES + one NO always pays exactly $1** (one of them wins). So:
+## 6. Commands and replay
 
-- If Alice wants YES at 60¢ and Bob wants NO at 40¢, together they've paid $1. The exchange **mints** a new YES for Alice and a new NO for Bob and holds the $1 as **collateral**.
-- If two holders sell YES and NO for a combined $1, the exchange **burns** the pair and pays the collateral back out.
+Everything that changes the exchange is a **command** (place order, cancel, resolve, …). The engine is **deterministic**: the same commands in the same order always produce the same state. So saving the list of commands is enough to rebuild everything. Replaying them is how the server recovers after a crash.
 
-That's why PULSE keeps **one book in YES prices**: "buy NO at 40¢" is the same as "sell YES at 60¢" from the book's point of view.
+## 7. Two ways to run the same exchange
 
-## 4. Why integers for money?
+- **Demo mode (the live website):** the exchange runs in a **Web Worker**, a background thread in your browser. You trade against bots, and the data stays in your browser (IndexedDB).
+- **Server mode:** the same exchange code runs in **Node.js**, and browsers connect over **WebSockets**. Everyone who signs in shares one exchange and can trade with each other. Data is stored in **PostgreSQL**.
 
-In JavaScript, `0.1 + 0.2 === 0.30000000000000004`. On an exchange, tiny errors add up and ledgers stop balancing. PULSE stores USDC as **micro-USDC integers** (1 USDC = 1,000,000) and prices as whole cents. Floats appear only when formatting numbers for display.
+The browser app is identical in both; it only swaps how it sends messages.
 
-## 5. How can a website have an exchange with no server?
+## 8. How the server saves data safely
 
-PULSE runs the exchange in a **Web Worker**: a second JavaScript thread in the browser. The UI thread sends it messages like `placeOrder`, and it sends back results and live updates. Because the worker does the heavy work (matching, bots, saving), the UI stays smooth.
+Every ~20 ms, the server writes everything that happened (the commands, the journal and the updated tables) in **one database transaction**. You only get "order placed" back after that transaction commits, so an acknowledged order is never lost. If a write ever fails, the server stops on purpose instead of continuing with memory the database doesn't have. On restart it loads the last **checkpoint** and replays the commands after it.
 
-The messages are shaped like a real **WebSocket** API, so the worker could be replaced by a real server without changing the UI.
+## 9. Live updates without drift
 
-Data is saved in **IndexedDB** (a database built into the browser), so your balance and orders survive a reload.
+When the app subscribes to an order book it receives a **snapshot**, then numbered **deltas** (1, 2, 3…). If it ever sees 5 after 3, it knows it missed something, throws its copy away and asks for a fresh snapshot. Over WebSockets the app also sends heartbeats, and if the connection dies it reconnects on its own with growing delays (**exponential backoff with jitter**) and resynchronises everything.
 
-## 6. Snapshots, deltas and sequence numbers
+## 10. Keeping the screen fast
 
-When the UI subscribes to an order book, it first gets a **snapshot** (the whole book) and then **deltas** (just the changes). Each message has a **sequence number**: 1, 2, 3…
+The exchange works on another thread or machine. It bundles changes into at most one message per stream every 100 ms. The app applies messages once per animation frame, and each component subscribes to exactly the data it shows: a price change in one market re-renders one card. Heavy code (charts, the Solana SDK) loads only when needed.
 
-If the UI receives 5 after 3, it knows it **missed** message 4, so its copy might be wrong. It throws its copy away and asks for a fresh snapshot. That's how the UI can **never silently drift** from the truth. Try it in the System panel: drop 20% of messages and watch the resync counter.
+## 11. Not surprising the trader
 
-## 7. Where each kind of state lives
+- **Preview:** average price, fee, total and payout, computed by the same rules as the engine.
+- **Slippage guard:** a market order won't fill worse than your limit; it's rejected instead.
+- **Idempotency key:** a retried submission can never create a second order.
+- **Atomic replace:** editing an order cancels and re-places it in one step; if the new order is rejected, the original stays exactly as it was.
+- **Clear states:** loading, empty, error, offline and signed-out states everywhere; trading pauses when disconnected.
+- **Notifications:** the exchange tells you explicitly when one of your resting orders fills.
 
-- **TanStack Query** caches things you ask for (market list, history) and the portfolio.
-- **Live stores** hold fast-changing data (tickers, books). Each component subscribes to exactly the market it shows, so one price change re-renders one card.
-- **Zustand** holds UI-only state (in-flight orders, settings, wallet, toasts).
-- **The URL** holds filters, so a link reproduces what you saw.
+## 12. Wallets
 
-## 8. Things that keep traders from being surprised
+PULSE never sees your private key. **Sign-In With Solana:** the server creates a one-time message with a random **nonce** (valid 5 minutes, usable once), your wallet signs it, and the server verifies the signature. **Devnet receipts:** your wallet sends a tiny Devnet transaction containing a memo with your trade's fingerprint (a SHA-256 hash), and the server checks it on-chain. It's proof you attested to a trade, **not** a payment.
 
-- **Preview before you trade:** average price, fee, total, payout, computed from the live book with the same rules as the engine.
-- **Slippage guard:** a market order carries a worst acceptable price. If the market moved, the order is rejected instead of filling badly.
-- **Idempotency key:** every submission has a unique id. If the network fails and you retry, the exchange recognises the id and won't create a second order.
-- **Optimistic UI:** "Submitting…" appears instantly; a cancel hides the order immediately and puts it back if the cancel fails.
-- **Offline handling:** trading pauses with a banner; reconnecting restores from fresh snapshots.
+## 13. Testing
 
-## 9. Fees
+- **Unit tests:** each engine rule.
+- **Property-based tests:** thousands of random order sequences; the books must always balance, and replay must reproduce the state.
+- **Integration tests:** a real server with real PostgreSQL, including restarts, crashes and 100 simultaneous orders.
+- **End-to-end tests:** real browsers, including two separate browsers trading with each other, keyboard-only trading, and accessibility scans.
 
-PULSE's fee formula: `fee = shares × rate × price × (1 − price)`. The `price × (1 − price)` part is largest at 50¢ (most uncertain) and tiny near 1¢ or 99¢. **Makers** (orders that rest in the book) and **takers** (orders that trade immediately) can have different rates.
-
-## 10. Wallets and Solana
-
-A Solana wallet (like Phantom) holds a private key; PULSE never sees it. PULSE uses:
-
-- **Sign-In With Solana:** the exchange creates a one-time message with a random **nonce**; your wallet signs it; the exchange checks the signature with the public key. The nonce expires in 5 minutes and can't be reused, so a stolen signature can't be replayed.
-- **Devnet receipts:** your wallet sends a tiny Devnet transaction containing a **memo** with a hash of your trade. The exchange then looks the transaction up on Devnet and checks it is confirmed, signed by you, uses the Memo program and has the exact text. This proves you attested to the trade. It is *not* settlement: PULSE trades are simulated.
-
-## 11. Testing
-
-- **Unit tests** check each engine rule.
-- **Property-based tests** throw hundreds of random order sequences at the engine and check that money is never created or destroyed.
-- **Component tests** render the trade ticket and check what a trader sees.
-- **End-to-end tests** drive a real browser through whole journeys, including going offline and connecting a test wallet.
-- **axe** checks accessibility automatically.
-
-## 12. Glossary
+## Glossary
 
 | Term | Meaning |
 |---|---|
-| Bid / ask | best price someone will buy / sell at |
-| Spread | ask − bid |
+| Bid / ask / spread | best buy price / best sell price / the gap |
 | Maker / taker | resting order / order that trades immediately |
-| Fill / partial fill | (part of) an order traded |
-| IOC | immediate-or-cancel: trade what you can now, cancel the rest |
-| Collateral | money held to pay winners |
+| IOC / GTC | immediate-or-cancel / good-till-cancelled |
+| Collateral | money held to pay winners ($1 per YES/NO pair) |
 | Mark price | price used to value open positions |
-| Realized / unrealized P&L | profit locked in by selling or settlement / profit on paper |
+| Realized / unrealized P&L | locked-in profit / profit on paper |
 | Void | market cancelled; stakes refunded |
-| Nonce | number used once (replay protection) |
+| Journal | the list of every money transfer |
+| Group commit | saving many small changes in one database transaction |
+| Checkpoint | a saved copy of the whole state at one point in the command log |
+| Nonce | a number used once (prevents replay) |

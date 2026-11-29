@@ -452,7 +452,7 @@ function ConfirmDialog({
       )}
       <div className="mt-5 grid grid-cols-2 gap-2">
         <Button onClick={onCancel}>Cancel</Button>
-        <Button variant={input.outcome === 'YES' ? 'yes' : 'no'} loading={pending} onClick={() => onConfirm(input)} autoFocus>
+        <Button variant={input.outcome === 'YES' ? 'yes' : 'no'} loading={pending} onClick={() => onConfirm(input)} data-autofocus>
           Confirm {input.side === 'BUY' ? 'buy' : 'sell'}
         </Button>
       </div>

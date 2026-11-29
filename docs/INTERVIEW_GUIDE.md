@@ -1,87 +1,71 @@
 # Interview guide
 
-Short, defensible answers about PULSE's design, each pointing to the code.
-
-## Product & role fit
-
-**Where does the complexity in PULSE live?**
-In the trader-facing surfaces (ticket, book, portfolio, real-time state) and in the financial core they sit on. The exchange exists so those surfaces handle real, continuously changing data instead of mocks.
+Short, defensible answers, each pointing to code or a measurement.
 
 ## Architecture
 
-**Why a Web Worker instead of a backend?**
-It's fully functional for any visitor with zero hosting, and it proves the main-thread-free design. The protocol is WebSocket-shaped, so moving it to a server is a transport swap (`Transport` interface). The trade-off is that each browser has its own exchange, which is disclosed.
+**What is PULSE, in one sentence?**
+A real-time prediction-market terminal whose React client runs against one TypeScript exchange core, hosted either in a Web Worker (demo) or in a Node server with PostgreSQL (multi-user).
 
-**How do you keep the UI consistent with the exchange?**
-Snapshot + sequenced deltas per channel. A duplicate is ignored; a gap triggers a resubscribe and a fresh snapshot (`exchangeClient.ts`). Offline fails pending RPCs and pauses trading; reconnect resyncs every channel. There are unit tests and an E2E for each.
+**Why one core in two hosts?**
+The demo needs zero hosting and keeps the main thread free; the server provides shared state and durability. The engine is pure and deterministic, so both hosts reuse it without duplicating money logic (`src/engine`, `src/server/core.ts`).
 
-**Where does each kind of state live and why?**
-Request/response → TanStack Query; streaming → external stores with `useSyncExternalStore` (per-key subscriptions); account stream → merged into the Query cache so every portfolio consumer shares one source; UI-only → Zustand; filters → URL. Money logic only in the engine.
+**Where does each kind of state live?**
+Request/response data in TanStack Query; streams in per-key external stores read with `useSyncExternalStore`; the account stream merged into the Query cache; UI state in Zustand; filters in the URL. Money is computed only in the engine.
 
-## Trading engine
+## Engine and ledger
 
-**Explain mint/burn.**
-YES + NO always pays $1, so a YES buyer at x and a NO buyer at 100 − x jointly fund one new pair and $1 goes into collateral. Two sellers do the reverse. One YES-priced book holds all four intents. Invariant: collateral = $1 × YES = $1 × NO.
+**Explain mint/burn and the single book.** YES + NO = $1, so a YES buyer at x and a NO buyer at 100 − x jointly fund a new pair; two sellers do the reverse. One YES-priced book holds all four intents (`TRADING_ENGINE.md`).
 
-**How do you prevent double spending?**
-Reserve before matching: BUY locks `shares × (limit + worst-case fee)`, SELL locks shares. All mutations run on one thread, which is the single-writer model a per-market sequencer uses. Property tests check that locked = Σ reservations after every random step.
+**How do you prove the books balance?** Every balance change is a journaled transfer (`move()`). Invariants: conservation against deposits, reservations, share locks, YES = NO = collateral/$1, clearing = 0. Property tests rebuild balances from the journal alone and compare; the server re-checks invariants after recovery and refuses to start otherwise.
 
-**Why reserve at the higher of maker/taker fee?**
-A resting order's role isn't known until it fills. Per-share reservation is monotonic in price, so any fill at an equal or better price costs ≤ what was reserved; the engine asserts it.
+**How do you prevent double spending?** Reserve before match, single-writer sequencing, idempotency keys (engine + unique index).
 
-**How does idempotency work end to end?**
-The ticket generates `clientOrderId` once per submission. The engine maps `(account, clientOrderId)` to the order. After `TIMEOUT`/`DISCONNECTED` the ticket keeps the same key (the order may have landed); after a business rejection it rotates it.
+**How is replace atomic?** One command: cancel, then place. If the place is rejected, the state is restored from a snapshot taken at the start of the command, so the original keeps its queue position. Tested, including rollback.
 
-**Cancel/fill race?**
-Single-threaded processing means one wins. If the fill wins, the cancel returns `ORDER_NOT_CANCELLABLE` and the optimistic removal rolls back.
+**What did the ledger cost?** Measured on the same machine, back to back: 0–28% of raw matching throughput (`engine-ab.json`). A fair price for auditability.
 
-**How would you scale it on a server?**
-One sequencer per market (partition by market id), an append-only event log as the source of truth, ledger entries in the same DB transaction as order/trade rows, balance rows locked `FOR UPDATE` for cross-market user balance, and fan-out via pub/sub (Redis) to WebSocket gateways that keep per-client sequence numbers.
+## Persistence and recovery
 
-## Performance
+**How do orders become durable?** Event sourcing with group commit: commands, journal and projections in one transaction every ~20 ms; the RPC replies only after commit (`server/store.ts`).
 
-**What actually made it fast?**
-Measured: server-side coalescing (≤ 1 delta/channel/100 ms) plus per-key subscriptions and memo rows hold ~58–59 fps under stress on a 4×-throttled CPU. Client frame batching measured as no significant difference *because* of the coalescing, and I reported it that way ([PERFORMANCE.md](PERFORMANCE.md)).
+**What happens if a commit fails?** Memory is ahead of the database, so the store fails pending requests and the process exits; the next boot loads the checkpoint, replays later commands, verifies invariants, then serves.
 
-**Biggest Lighthouse win?**
-CLS 0.958 → 0.038 on desktop. The cause was the scrollbar appearing after data loaded and shifting centred containers; fixed with `scrollbar-gutter: stable`. On mobile, the late-inserted live rail now reserves its height.
+**A bug you found in persistence?** `jsonb` reorders object keys. The engine iterates maps in insertion order, so a checkpoint restored from `jsonb` could replay differently. A restart test caught it; checkpoints and commands use `json`.
 
-**Bundle?**
-Route splitting, chart lazy-loaded with the market page, Solana SDK loaded only for the wallet page or when recording a receipt. Initial JS went from 151.1 to 138.6 KB gzip by moving the SDK out of the entry's preload graph.
+**Why no row locks?** Matching is totally ordered by a single in-memory sequencer, so the database sees one writer. Scaling means partitioning markets across sequencers, with per-user balance coordination (e.g. per-account reservations or a balance service), plus Redis pub/sub fan-out to gateways.
 
-**Why does the chart not use React state for live points?**
-It subscribes to the ticker store and calls `series.update()` inside `requestAnimationFrame`, so live points never schedule React renders.
+## Real-time
 
-## Accessibility
+**How does the UI stay consistent?** Snapshot + sequenced deltas, gap → resubscribe, absolute-value deltas (idempotent on overlap), reconnect with full-jitter backoff, heartbeats, resync on every reconnect. Tested by killing the real socket in Playwright (`multiuser.spec.ts`).
 
-**What did automated testing catch?**
-Contrast failures in three tokens, label/name mismatch on card buttons (breaks voice control), a colour-only link, and `role="img"` around focusable chart internals. All were fixed; axe now reports zero serious/critical issues across six pages in CI.
+**A real-time bug you fixed?** Resting-fill notifications were inferred by diffing incoming orders against the cache; when a snapshot replaced the cache at the wrong moment, the fill went unnoticed. This happened only on CI. The fix: the server states `makerFills` explicitly. Lesson: don't infer events from state diffs when the source of truth knows them.
 
-**How are fills announced?**
-Toasts use `role="status"` (polite); failures use `role="alert"`. Validation messages sit in an `aria-live` region referenced by `aria-describedby`.
+## Frontend performance
+
+**Biggest measured wins?** Real-browser CLS 0.11 → 0.0025 by appending late-arriving markets instead of re-sorting (`cls-real-browser.json`); initial JS 165.8 → 142.2 KB by keeping zod out of the first-paint chunk; frame batching cut p95 frame time 50 → 33 ms under stress at 4× throttle (`frame-batching.json`).
+
+**What is still weak?** Mobile Lighthouse TBT (~1.35 s at 4× CPU). Next: progressive rendering of below-the-fold cards, deferring the live rail, an SSR shell.
+
+**How do you avoid wasted renders?** Per-key subscriptions, memoised rows, Query `select`, chart updates outside React, one shared clock, a single mounted ticket.
 
 ## Security
 
-**How is SIWS replay prevented?**
-The server builds the message; the nonce is random, expires in 5 minutes and is deleted on first use. The exact message must match, and the signature is verified with Ed25519 against the address's public key. Tests cover replay, tampering, wrong key and expiry.
+**SIWS replay?** Server-built message; random nonce, 5-minute expiry, deleted on first use; exact-message match; Ed25519 verification; allowed origin; the client refuses to sign a message naming another host or address.
 
-**What do you verify for a receipt?**
-Confirmed and not failed, signed by the session's wallet, a Memo-program instruction, the exact expected memo (trade id + SHA-256 of canonical trade fields), and uniqueness per trade and signature.
+**Sessions?** Only SHA-256 of the token is stored, so a database dump yields no usable tokens.
 
-**What's weak about the browser-only model?**
-A user can tamper with their own exchange. That's fine for single-player, not for shared state; moving `ExchangeServer` server-side makes the controls authoritative.
+**Input?** zod validates every message and RPC; the engine re-validates business rules; SQL is parameterised; payload, connection and subscription caps.
 
 ## Testing
 
-**Why property-based tests?**
-Example tests check the cases I thought of; fast-check generates the ones I didn't. Asserting conservation after every step of random flows gives high confidence the ledger can't leak.
+**Most valuable test?** Crash recovery as a property: run random flows, checkpoint at a random point, continue, then restore and replay; the state must be byte-identical. It turns "we think recovery works" into evidence.
 
-**How do you test wallets without a wallet?**
-A test wallet that implements the Wallet Standard registration protocol with WebCrypto Ed25519 keys, plus mocked Devnet RPC. Every PULSE code path runs for real; only the chain is mocked. It even caught a verifier correctly rejecting a malformed memo.
+**How do you test multi-user?** Two Playwright browser contexts with standards-compliant test wallets trade with each other through a real server: the maker is notified and portfolios stay private.
 
-## What I'd do next
+## What I would do next
 
-1. Move `ExchangeServer` to Node + `ws` with PostgreSQL ([DATA_MODEL.md](DATA_MODEL.md)) so users trade with each other.
-2. Virtualise long tables once they exceed a few hundred rows.
-3. Manual screen-reader passes (NVDA, VoiceOver) and 200% zoom checks.
-4. Real-user monitoring: send Web Vitals to an endpoint instead of only showing them in the System panel.
+1. Host the server (TLS, managed PostgreSQL) and add cookie sessions.
+2. Fix mobile TBT (progressive rendering, SSR shell).
+3. Manual screen-reader passes.
+4. Partitioned sequencers if load ever required it.
