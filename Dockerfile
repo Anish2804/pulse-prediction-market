@@ -27,5 +27,6 @@ CMD ["node", "dist-server/main.js"]
 # ── Static web client ─────────────────────────────────────────────────────────────────────
 FROM nginx:1.27-alpine AS web
 COPY deploy/nginx.conf /etc/nginx/conf.d/default.conf
+COPY deploy/security-headers.conf /etc/nginx/snippets/security-headers.conf
 COPY --from=build /app/dist-web /usr/share/nginx/html
 EXPOSE 80

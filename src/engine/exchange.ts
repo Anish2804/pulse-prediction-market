@@ -332,8 +332,10 @@ export class Exchange {
     if (!Number.isSafeInteger(amount) || amount < 0) throw new EngineError('INTERNAL', `invalid transfer amount ${amount}`);
     this.adjust(from, -amount);
     this.adjust(to, amount);
+    // The counter always advances (recovery must continue numbering exactly); the entry object is
+    // only built when someone consumes the journal.
     this.state.journalN = (this.state.journalN ?? 0) + 1;
-    this.journal.push({ n: this.state.journalN, txn, from, to, amountMicro: amount, reason, ts, commandSeq: this.state.commandSeq + 1 });
+    if (this.hooks.onJournal) this.journal.push({ n: this.state.journalN, txn, from, to, amountMicro: amount, reason, ts, commandSeq: this.state.commandSeq + 1 });
   }
 
   private adjust(a: LedgerAccount, delta: Micro) {

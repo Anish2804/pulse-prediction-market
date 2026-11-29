@@ -1,6 +1,5 @@
 import { QueryClient } from '@tanstack/react-query';
-import type { AccountDelta, PortfolioSnapshot } from '@/server/protocol';
-import type { Order } from '@/engine/types';
+import type { AccountDelta, MakerFill, PortfolioSnapshot } from '@/server/protocol';
 import { ExchangeClient, createWorkerTransport, type Transport } from './exchangeClient';
 import { LiveRegistry, setRegistry } from './live';
 import { mergePortfolio } from './portfolio';
@@ -23,28 +22,13 @@ export interface Runtime {
 
 let runtime: Runtime | undefined;
 
-/** A resting order that received fills since the last update (maker fills happen while you're elsewhere). */
-export interface RestingFill {
-  order: Order;
-  newlyFilled: number;
-}
-const fillListeners = new Set<(f: RestingFill) => void>();
-export function onRestingFill(cb: (f: RestingFill) => void) {
+/** The exchange reports fills of your resting (maker) orders explicitly in account deltas. */
+const fillListeners = new Set<(f: MakerFill) => void>();
+export function onRestingFill(cb: (f: MakerFill) => void) {
   fillListeners.add(cb);
   return () => {
     fillListeners.delete(cb);
   };
-}
-
-function detectRestingFills(prev: PortfolioSnapshot, d: AccountDelta) {
-  if (!d.orders?.length || !fillListeners.size) return;
-  const before = new Map(prev.openOrders.map((o) => [o.id, o]));
-  for (const o of d.orders) {
-    const was = before.get(o.id);
-    if (!was || o.filledShares <= was.filledShares) continue; // only orders that were already resting
-    const f = { order: o, newlyFilled: o.filledShares - was.filledShares };
-    for (const cb of fillListeners) cb(f);
-  }
 }
 
 export function getRuntime(): Runtime {
@@ -76,12 +60,13 @@ export function createRuntime(transport?: Runtime['transport']): Runtime {
   // A `null` snapshot means "not signed in" (server mode).
   registry.handler('account', {
     onSnapshot: (d) => queryClient.setQueryData(qk.portfolio, (d as PortfolioSnapshot | null) ?? null),
-    onDelta: (d) =>
+    onDelta: (d) => {
+      for (const f of (d as AccountDelta).makerFills ?? []) for (const cb of fillListeners) cb(f);
       queryClient.setQueryData<PortfolioSnapshot | null>(qk.portfolio, (prev) => {
         if (!prev) return prev;
-        detectRestingFills(prev, d as AccountDelta);
         return mergePortfolio(prev, d as AccountDelta);
-      }),
+      });
+    },
   });
 
   // New markets (Up/Down rounds, live matches) appear via the ticker; refresh the list once.

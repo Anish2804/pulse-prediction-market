@@ -16,6 +16,8 @@ export interface Config {
   verifyReceipts: boolean;
   orderBurst: number;
   orderPerSecond: number;
+  rpcBurst: number;
+  rpcPerSecond: number;
 }
 
 export function loadConfig(env: Record<string, string | undefined> = process.env): Config {
@@ -48,5 +50,7 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     verifyReceipts: env.PULSE_VERIFY_RECEIPTS !== '0',
     orderBurst: int('PULSE_ORDER_BURST', 12),
     orderPerSecond: int('PULSE_ORDER_PER_SECOND', 6),
+    rpcBurst: int('PULSE_RPC_BURST', 120),
+    rpcPerSecond: int('PULSE_RPC_PER_SECOND', 60),
   };
 }

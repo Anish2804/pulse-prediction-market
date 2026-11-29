@@ -103,6 +103,22 @@ export interface AccountDelta {
   orders?: Order[];
   positions?: PositionView[];
   activity?: Activity[];
+  /** Fills of this account's RESTING orders (maker fills), stated by the exchange. */
+  makerFills?: MakerFill[];
+}
+
+export interface MakerFill {
+  tradeId: string;
+  orderId: string;
+  marketId: string;
+  outcome: Outcome;
+  side: Side;
+  /** Own-outcome price in cents. */
+  price: Cents;
+  shares: number;
+  /** Order state after this fill. */
+  filledShares: number;
+  orderShares: number;
 }
 
 export interface BookLevelChange {

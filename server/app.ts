@@ -82,6 +82,7 @@ export async function createApp(config: Config, deps: AppDeps): Promise<App> {
     demoControls: config.demoControls,
     signupGrantMicro: config.signupGrantMicro,
     orderRate: { burst: config.orderBurst, perSecond: config.orderPerSecond },
+    rpcRate: { burst: config.rpcBurst, perSecond: config.rpcPerSecond },
     allowedOrigins: config.allowedOrigins,
     logger: log,
     onSessionCreated: (s) => store.sessionCreated(s),

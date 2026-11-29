@@ -101,6 +101,10 @@ describe('ExchangeCore in server mode (multi-user)', () => {
     const bobDeltas = channelMsgs(bob.inbox, 'account').filter((m) => m.t === 'delta');
     expect(aliceDeltas.length).toBeGreaterThan(0);
     expect(bobDeltas.length).toBeGreaterThan(0);
+    // The maker (Alice) is told explicitly that her resting order filled; the taker is not.
+    const makerFills = aliceDeltas.flatMap((d) => (d.data as { makerFills?: { orderId: string; shares: number }[] }).makerFills ?? []);
+    expect(makerFills).toEqual([expect.objectContaining({ orderId: rest.order.id, shares: 20, price: 40, outcome: 'NO', filledShares: 20, orderShares: 20 })]);
+    expect(bobDeltas.flatMap((d) => (d.data as { makerFills?: unknown[] }).makerFills ?? [])).toEqual([]);
     // Privacy: no delta for one user ever carries the other's account.
     for (const d of aliceDeltas) expect((d.data as { account?: { id: string } }).account?.id ?? a.address).toBe(a.address);
     for (const d of bobDeltas) expect((d.data as { account?: { id: string } }).account?.id ?? b.address).toBe(b.address);

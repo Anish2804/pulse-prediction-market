@@ -65,7 +65,7 @@ export default defineConfig({
     globals: true,
     setupFiles: ['./src/test/setup.ts'],
     // Benchmarks are opt-in (BENCH=1) so the normal suite stays fast.
-    include: process.env.BENCH ? ['src/**/*.bench.ts'] : ['src/**/*.test.{ts,tsx}', 'server/**/*.test.ts'],
+    include: process.env.BENCH ? ['src/**/*.bench.ts', 'server/**/*.bench.ts'] : ['src/**/*.test.{ts,tsx}', 'server/**/*.test.ts'],
     testTimeout: 30_000,
     environment: process.env.BENCH ? 'node' : 'jsdom',
     coverage: { provider: 'v8', include: ['src/**'], exclude: ['src/test/**', '**/*.test.*'] },

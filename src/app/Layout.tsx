@@ -34,11 +34,11 @@ export function Layout() {
   // Resting limit orders fill while you're on another page: tell the trader (polite live region).
   useEffect(
     () =>
-      onRestingFill(({ order: o, newlyFilled }) =>
+      onRestingFill((f) =>
         toast({
-          kind: o.status === 'FILLED' ? 'success' : 'info',
-          title: o.status === 'FILLED' ? 'Limit order filled' : 'Limit order partially filled',
-          body: `${o.side === 'BUY' ? 'Bought' : 'Sold'} ${newlyFilled} ${o.outcome} @ ${o.price}¢ · ${o.filledShares}/${o.shares} filled`,
+          kind: f.filledShares === f.orderShares ? 'success' : 'info',
+          title: f.filledShares === f.orderShares ? 'Limit order filled' : 'Limit order partially filled',
+          body: `${f.side === 'BUY' ? 'Bought' : 'Sold'} ${f.shares} ${f.outcome} @ ${f.price}¢ · ${f.filledShares}/${f.orderShares} filled`,
         }),
       ),
     [],

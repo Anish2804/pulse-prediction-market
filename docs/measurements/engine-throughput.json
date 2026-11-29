@@ -1,10 +1,10 @@
 {
-  "measuredAt": "2026-11-28T22:26:34.018Z",
+  "measuredAt": "2026-11-29T00:24:10.718Z",
   "node": "v24.19.0",
   "ordersPerRound": 5000,
   "rounds": 7,
-  "medianRoundMs": 31.1,
-  "ordersPerSecond": 160730,
-  "medianMicrosPerOrder": 6.2,
+  "medianRoundMs": 176.8,
+  "ordersPerSecond": 28276,
+  "medianMicrosPerOrder": 35.4,
   "fillsPerRound": 4194
 }

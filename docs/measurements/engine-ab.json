@@ -1,0 +1,11 @@
+{
+  "measuredAt": "2026-11-29T00:30:00.000Z",
+  "what": "Same machine, same harness, back-to-back: original engine (commit 80906f1) vs current engine (journaled double-entry ledger + command log). 5,000 random orders (70% limit, 30% market) per round, median of 7 rounds, after a 1,000-order warm-up.",
+  "machine": "11th Gen Intel Core i5-1135G7 laptop, Node v24.19.0, Windows 11",
+  "passes": [
+    { "pass": 1, "originalOrdersPerSec": 48248, "currentOrdersPerSec": 46017 },
+    { "pass": 2, "originalOrdersPerSec": 107174, "currentOrdersPerSec": 77211 }
+  ],
+  "reading": "The journal/command layer costs between ~0% and ~28% throughput. Absolute numbers on this laptop vary about 2x between passes for identical code (thermal/turbo state), so compare only within a pass.",
+  "reproduce": "copy src/engine/{exchange,errors,fees,money,types}.ts from commit 80906f1 into src/engine/__ab__/, add a bench that runs both, BENCH=1 npx vitest run __ab__"
+}

@@ -86,6 +86,8 @@ export interface CoreOptions {
   onReceipt?: (r: Receipt & { accountId: string }) => void;
   /** Order submission rate limit per account (token bucket). */
   orderRate?: { burst: number; perSecond: number };
+  /** All-RPC rate limit per account or connection (token bucket). */
+  rpcRate?: { burst: number; perSecond: number };
 }
 
 const MUTATING: ReadonlySet<RpcMethod> = new Set(['placeOrder', 'cancelOrder', 'replaceOrder', 'cancelAll', 'deposit', 'authVerify', 'authLogout', 'registerReceipt', 'forceResolve']);
@@ -170,7 +172,7 @@ export class ExchangeCore {
   private readonly now: () => number;
   private readonly log: Logger;
   private readonly orderLimiter: RateLimiter;
-  private readonly rpcLimiter = new RateLimiter(120, 60);
+  private readonly rpcLimiter: RateLimiter;
   private readonly authLimiter = new RateLimiter(10, 0.5);
   // Shared, per-flush state
   private sentBooks = new Map<string, Map<string, BookLevelChange>>();
@@ -188,6 +190,7 @@ export class ExchangeCore {
     this.opts = opts;
     this.mode = opts.mode;
     this.orderLimiter = new RateLimiter(opts.orderRate?.burst ?? 12, opts.orderRate?.perSecond ?? 6);
+    this.rpcLimiter = new RateLimiter(opts.rpcRate?.burst ?? 120, opts.rpcRate?.perSecond ?? 60);
     this.now = opts.now ?? Date.now;
     this.log = opts.logger ?? (() => {});
     const now = this.now();
@@ -701,6 +704,23 @@ export class ExchangeCore {
           break;
         case 'trade': {
           this.metrics.tradesTotal.inc();
+          // State maker fills explicitly so clients can notify without inferring from diffs.
+          if (this.isHuman(e.trade.makerAccountId)) {
+            const o = this.ex.state.orders[e.trade.makerOrderId];
+            if (o) {
+              (this.accountDelta(o.accountId).makerFills ??= []).push({
+                tradeId: e.trade.id,
+                orderId: o.id,
+                marketId: o.marketId,
+                outcome: o.outcome,
+                side: o.side,
+                price: o.outcome === 'YES' ? e.trade.yesPrice : 100 - e.trade.yesPrice,
+                shares: e.trade.shares,
+                filledShares: o.filledShares,
+                orderShares: o.shares,
+              });
+            }
+          }
           this.tradeTimes.push(e.trade.ts);
           this.dirtyMarkets.add(e.trade.marketId);
           const list = this.pendingTrades.get(e.trade.marketId) ?? [];
