@@ -54,6 +54,9 @@ export default defineConfig({
           // Wallet discovery is tiny and needed by the navbar; the Solana SDK is large and lazy.
           if (id.includes('@wallet-standard')) return 'wallet-standard';
           if (id.includes('@solana') || id.includes('@noble')) return 'solana';
+          // Only the server-mode WebSocket transport (lazy) and the worker use zod: keep it out of
+          // the shared vendor chunk, which every page loads on first paint.
+          if (id.includes('/zod/')) return 'zod';
           if (id.includes('react-router')) return 'router';
           if (id.includes('react-dom') || id.includes('/react/') || id.includes('scheduler')) return 'react';
           return 'vendor';

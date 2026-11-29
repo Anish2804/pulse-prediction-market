@@ -1,0 +1,135 @@
+{
+  "label": "final",
+  "measuredAt": "2026-11-29T05:49:22.304Z",
+  "initial": {
+    "jsGzipKB": 142.2,
+    "jsRawKB": 441.7,
+    "cssGzipKB": 8.3,
+    "files": [
+      {
+        "file": "index-B4OQybqP.js",
+        "bytes": 28715,
+        "gzip": 9011
+      },
+      {
+        "file": "rolldown-runtime-Dl_DZoUm.js",
+        "bytes": 590,
+        "gzip": 356
+      },
+      {
+        "file": "react-DyRCe_7G.js",
+        "bytes": 218271,
+        "gzip": 67316
+      },
+      {
+        "file": "router-xmSoTcBr.js",
+        "bytes": 98886,
+        "gzip": 31982
+      },
+      {
+        "file": "vendor-DMf8_bWb.js",
+        "bytes": 46994,
+        "gzip": 14437
+      },
+      {
+        "file": "runtime-C4CdS3hY.js",
+        "bytes": 11088,
+        "gzip": 4083
+      },
+      {
+        "file": "mode-awOksYgp.js",
+        "bytes": 71,
+        "gzip": 91
+      },
+      {
+        "file": "money-CJ0r2lDJ.js",
+        "bytes": 340,
+        "gzip": 273
+      },
+      {
+        "file": "primitives-nSeTNBzp.js",
+        "bytes": 15345,
+        "gzip": 5559
+      },
+      {
+        "file": "wallet-standard-CQ_lrSag.js",
+        "bytes": 2073,
+        "gzip": 872
+      },
+      {
+        "file": "wallet-DhcefZlV.js",
+        "bytes": 3013,
+        "gzip": 1305
+      },
+      {
+        "file": "format-BzidDBOX.js",
+        "bytes": 1477,
+        "gzip": 738
+      },
+      {
+        "file": "fees-BcBLtIMJ.js",
+        "bytes": 508,
+        "gzip": 251
+      },
+      {
+        "file": "MarketCard-iZbI_hr-.js",
+        "bytes": 22166,
+        "gzip": 7770
+      },
+      {
+        "file": "recent-DALZmPf6.js",
+        "bytes": 1060,
+        "gzip": 650
+      },
+      {
+        "file": "preload-helper-DdBB-4Xk.js",
+        "bytes": 1717,
+        "gzip": 883
+      },
+      {
+        "file": "vendor-xKv10YAh.css",
+        "bytes": 1947,
+        "gzip": 589
+      },
+      {
+        "file": "index-BasV0ccn.css",
+        "bytes": 40003,
+        "gzip": 7865
+      }
+    ]
+  },
+  "lazyChunksTop": [
+    {
+      "file": "worker-Cbpas9f6.js",
+      "gzipKB": 62.8
+    },
+    {
+      "file": "charts-1GqFf1gM.js",
+      "gzipKB": 53
+    },
+    {
+      "file": "zod-BvbA7MQ0.js",
+      "gzipKB": 24
+    },
+    {
+      "file": "solana-DB4R9wbh.js",
+      "gzipKB": 12.6
+    },
+    {
+      "file": "MarketPage-D2O178Vv.js",
+      "gzipKB": 6.8
+    },
+    {
+      "file": "PortfolioPage-CowmVqR2.js",
+      "gzipKB": 5.7
+    },
+    {
+      "file": "WalletPage-Y31KjL_p.js",
+      "gzipKB": 2.7
+    },
+    {
+      "file": "AboutPage-Cwjc1k9i.js",
+      "gzipKB": 2.5
+    }
+  ]
+}

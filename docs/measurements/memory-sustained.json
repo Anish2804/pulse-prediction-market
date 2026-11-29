@@ -1,0 +1,91 @@
+{
+  "measuredAt": "2026-11-29T05:45:23.818Z",
+  "durationSec": 180,
+  "note": "Main-thread JS heap of the page (the exchange worker has its own heap). Garbage collection forced at start and end.",
+  "environment": {
+    "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.8154.6 Safari/537.36",
+    "hardwareConcurrency": 8,
+    "viewport": "1366x900"
+  },
+  "startMb": 6.1,
+  "peakMb": 8.1,
+  "endAfterGcMb": 7.1,
+  "samples": [
+    {
+      "t": 0,
+      "mb": 6.1
+    },
+    {
+      "t": 10,
+      "mb": 6.8
+    },
+    {
+      "t": 20,
+      "mb": 6.9
+    },
+    {
+      "t": 30,
+      "mb": 7.2
+    },
+    {
+      "t": 40,
+      "mb": 7
+    },
+    {
+      "t": 50,
+      "mb": 7.4
+    },
+    {
+      "t": 60,
+      "mb": 7.5
+    },
+    {
+      "t": 70,
+      "mb": 7.5
+    },
+    {
+      "t": 80,
+      "mb": 7.3
+    },
+    {
+      "t": 90,
+      "mb": 7.2
+    },
+    {
+      "t": 100,
+      "mb": 7.7
+    },
+    {
+      "t": 110,
+      "mb": 7.5
+    },
+    {
+      "t": 120,
+      "mb": 7.2
+    },
+    {
+      "t": 130,
+      "mb": 7.5
+    },
+    {
+      "t": 141,
+      "mb": 7.7
+    },
+    {
+      "t": 151,
+      "mb": 8
+    },
+    {
+      "t": 161,
+      "mb": 7.7
+    },
+    {
+      "t": 171,
+      "mb": 8.1
+    },
+    {
+      "t": 181,
+      "mb": 7.5
+    }
+  ]
+}

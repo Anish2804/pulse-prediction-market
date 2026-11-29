@@ -1,0 +1,11 @@
+{
+  "measuredAt": "2026-11-29T06:00:02.460Z",
+  "what": "Sum of layout-shift entries in the first 6 s of a fresh load; Chromium (Playwright) 1350x940, unthrottled, production build. Before the stable-order fix the same probe measured 0.0026, 0.0751, 0.1116.",
+  "runs": [
+    0.0026,
+    0.0025,
+    0.0025,
+    0.0026,
+    0.0025
+  ]
+}

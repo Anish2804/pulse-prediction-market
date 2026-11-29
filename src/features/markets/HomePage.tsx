@@ -1,4 +1,4 @@
-import { useDeferredValue, useEffect, useMemo, useRef } from 'react';
+import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import clsx from 'clsx';
 import { DISPLAY_CATEGORIES, type Market } from '@/engine/types';
@@ -78,6 +78,24 @@ export default function HomePage() {
     return filtered.sort(cmp[sort]).map((s) => s.market);
   }, [markets.data, deferredQ, cat, sort, status]);
 
+  // Stable order: once a list is shown for these filters, keep existing cards where they are and
+  // append markets that appear later (e.g. crypto markets created when the first price arrives,
+  // new Up/Down rounds). The order is recomputed only when the user changes filters/sort/search.
+  const [order, setOrder] = useState<{ key: string; ids: string[] }>({ key: '', ids: [] });
+  const filterKey = `${cat}|${sort}|${status}|${deferredQ}`;
+  const nextIds = useMemo(() => {
+    if (order.key !== filterKey || order.ids.length === 0) return list.map((m) => m.id);
+    const present = new Set(list.map((m) => m.id));
+    const known = new Set(order.ids);
+    return [...order.ids.filter((id) => present.has(id)), ...list.filter((m) => !known.has(m.id)).map((m) => m.id)];
+  }, [list, filterKey, order]);
+  // Adjust state during render (no effect, no ref): converges after one extra render.
+  if (order.key !== filterKey || order.ids.length !== nextIds.length || order.ids.some((id, i) => id !== nextIds[i])) {
+    setOrder({ key: filterKey, ids: nextIds });
+  }
+  const byId = useMemo(() => new Map(list.map((m) => [m.id, m])), [list]);
+  const stableList = nextIds.map((id) => byId.get(id)).filter((m): m is Market => Boolean(m));
+
   return (
     <div className="mx-auto max-w-7xl px-4 pb-24 pt-5">
       <Hero markets={markets.data} />
@@ -90,8 +108,8 @@ export default function HomePage() {
               Live now
             </h2>
           </div>
-          {/* Fixed-height rail: skeletons hold the space while loading, so the grid below never jumps. */}
-          <div className="scrollbar-thin -mx-4 flex min-h-[17.5rem] snap-x gap-3 overflow-x-auto px-4 pb-2">
+          {/* Reserved height = measured rail height (310px cards + padding ≈ 318px), so the grid below never jumps. */}
+          <div className="scrollbar-thin -mx-4 flex min-h-[20rem] snap-x gap-3 overflow-x-auto px-4 pb-2">
             {markets.isPending
               ? Array.from({ length: 4 }, (_, i) => (
                   <div key={i} className="w-[18.5rem] shrink-0">
@@ -194,7 +212,7 @@ export default function HomePage() {
           />
         ) : (
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-            {list.map((m: Market) => (
+            {stableList.map((m: Market) => (
               <MarketCard key={m.id} market={m} />
             ))}
           </div>
@@ -219,19 +237,19 @@ function Hero({ markets }: { markets: MarketSummary[] | undefined }) {
       <dl className="flex flex-wrap gap-x-6 gap-y-2 text-sm">
         <div>
           <dt className="text-xs text-muted">Open markets</dt>
-          <dd className="tabular text-lg font-semibold">{open?.length ?? '—'}</dd>
+          <dd className="tabular min-w-[4.5rem] text-lg font-semibold">{open?.length ?? '—'}</dd>
         </div>
         <div>
           <dt className="text-xs text-muted">Live now</dt>
-          <dd className="tabular text-lg font-semibold">{live ?? '—'}</dd>
+          <dd className="tabular min-w-[4.5rem] text-lg font-semibold">{live ?? '—'}</dd>
         </div>
         <div>
           <dt className="text-xs text-muted">Volume</dt>
-          <dd className="tabular text-lg font-semibold">{formatVolume(volume)}</dd>
+          <dd className="tabular min-w-[4.5rem] text-lg font-semibold">{formatVolume(volume)}</dd>
         </div>
         <div className="hidden sm:block">
           <dt className="text-xs text-muted">Liquidity ±5¢</dt>
-          <dd className="tabular text-lg font-semibold">{formatVolume(liquidity)}</dd>
+          <dd className="tabular min-w-[4.5rem] text-lg font-semibold">{formatVolume(liquidity)}</dd>
         </div>
         <div>
           <dt className="text-xs text-muted">Price feed</dt>

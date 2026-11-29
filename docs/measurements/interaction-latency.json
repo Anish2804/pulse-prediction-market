@@ -1,0 +1,35 @@
+{
+  "measuredAt": "2026-11-29T05:42:21.145Z",
+  "cpuThrottle": 4,
+  "interactionsPerRun": 30,
+  "runs": 3,
+  "note": "Max Event Timing duration per interaction (clicks on ticket toggles and tabs). Web Vitals INP ≈ the 98th percentile for this many interactions. Durations under 16 ms are not reported by the browser and are counted as 16 ms.",
+  "environment": {
+    "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.8154.6 Safari/537.36",
+    "hardwareConcurrency": 8,
+    "viewport": "1366x900"
+  },
+  "medianP75Ms": 80,
+  "medianP98Ms": 200,
+  "overallP98Ms": 200,
+  "perRun": [
+    {
+      "p75": 72,
+      "p98": 200,
+      "max": 200,
+      "reported": 33
+    },
+    {
+      "p75": 80,
+      "p98": 168,
+      "max": 168,
+      "reported": 33
+    },
+    {
+      "p75": 80,
+      "p98": 224,
+      "max": 224,
+      "reported": 32
+    }
+  ]
+}

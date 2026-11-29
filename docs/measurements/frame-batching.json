@@ -1,25 +1,71 @@
 {
-  "measuredAt": "2026-11-28T22:27:17.974Z",
+  "measuredAt": "2026-11-29T05:41:51.732Z",
   "cpuThrottle": 4,
-  "durationSec": 10,
-  "results": [
-    {
-      "mode": "unbatched",
-      "frames": 585,
-      "avgFps": 58.4,
-      "p95FrameMs": 16.8,
-      "droppedFramePct": 1.2,
-      "longTasks": 1,
-      "longTaskMs": 55
+  "durationSecPerRun": 10,
+  "runs": 3,
+  "environment": {
+    "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.8154.6 Safari/537.36",
+    "hardwareConcurrency": 8,
+    "viewport": "1366x900"
+  },
+  "summary": {
+    "unbatched": {
+      "medianAvgFps": 45.8,
+      "medianP95FrameMs": 50,
+      "medianDroppedFramePct": 8.1,
+      "medianLongTaskMs": 1584,
+      "runs": [
+        {
+          "avgFps": 37.05886466022711,
+          "p95FrameMs": 116.60000000000036,
+          "droppedFramePct": 9.703504043126685,
+          "longTasks": 20,
+          "longTaskMs": 2520
+        },
+        {
+          "avgFps": 48.97600175913802,
+          "p95FrameMs": 33.400000000001455,
+          "droppedFramePct": 6.73469387755102,
+          "longTasks": 14,
+          "longTaskMs": 953
+        },
+        {
+          "avgFps": 45.75744557561468,
+          "p95FrameMs": 50,
+          "droppedFramePct": 8.078602620087336,
+          "longTasks": 19,
+          "longTaskMs": 1584
+        }
+      ]
     },
-    {
-      "mode": "batched",
-      "frames": 587,
-      "avgFps": 58.7,
-      "p95FrameMs": 16.8,
-      "droppedFramePct": 0.7,
-      "longTasks": 2,
-      "longTaskMs": 116
+    "batched": {
+      "medianAvgFps": 49,
+      "medianP95FrameMs": 33.4,
+      "medianDroppedFramePct": 5.8,
+      "medianLongTaskMs": 1577,
+      "runs": [
+        {
+          "avgFps": 48.99804007839698,
+          "p95FrameMs": 50,
+          "droppedFramePct": 7.551020408163265,
+          "longTasks": 25,
+          "longTaskMs": 2035
+        },
+        {
+          "avgFps": 51.3342921061043,
+          "p95FrameMs": 33.400000000000546,
+          "droppedFramePct": 5.836575875486381,
+          "longTasks": 20,
+          "longTaskMs": 1445
+        },
+        {
+          "avgFps": 48.90827954418644,
+          "p95FrameMs": 33.400000000000546,
+          "droppedFramePct": 5.7026476578411405,
+          "longTasks": 18,
+          "longTaskMs": 1577
+        }
+      ]
     }
-  ]
+  }
 }
