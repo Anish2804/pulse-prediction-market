@@ -41,6 +41,8 @@ export async function requestAirdrop(addr: string): Promise<string> {
  * receipt text. Returns the base58 transaction signature.
  */
 export async function sendReceiptMemo(wallet: Wallet, account: WalletAccount, memo: string): Promise<string> {
+  // Network validation: only ever build a Devnet transaction for a wallet that supports Devnet.
+  if (!wallet.chains.includes(DEVNET_CHAIN)) throw new Error('Switch your wallet to Solana Devnet to record receipts.');
   const payer = address(account.address);
   const { value: blockhash } = await devnet().getLatestBlockhash({ commitment: 'confirmed' }).send();
   const memoInstruction = {

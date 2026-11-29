@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import WebSocket from 'ws';
+import pg from 'pg';
 import { ed25519 } from '@noble/curves/ed25519.js';
 import { getBase58Decoder } from '@solana/kit';
 import type { Asset, SpotPrice } from '@/sim/simulator';
@@ -22,8 +23,22 @@ const T0 = Math.floor(Date.now() / 300_000) * 300_000 + 60_000;
 const dirs: string[] = [];
 const apps: App[] = [];
 
-function dbUrl(): string {
-  if (process.env.DATABASE_URL_TEST) return process.env.DATABASE_URL_TEST;
+/**
+ * A fresh, empty database per test. Locally: a PGlite data directory. In CI: a new database on
+ * the PostgreSQL service (DATABASE_URL_TEST points at an admin database such as `postgres`).
+ */
+async function dbUrl(): Promise<string> {
+  const admin = process.env.DATABASE_URL_TEST;
+  if (admin) {
+    const name = `pulse_t_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+    const c = new pg.Client({ connectionString: admin });
+    await c.connect();
+    await c.query(`create database ${name}`);
+    await c.end();
+    const u = new URL(admin);
+    u.pathname = `/${name}`;
+    return u.toString();
+  }
   const d = mkdtempSync(join(tmpdir(), 'pulse-pg-'));
   dirs.push(d);
   return `pglite:${d}`;
@@ -112,7 +127,7 @@ async function sqlReconcile(app: App) {
 
 describe('server persistence (PostgreSQL)', () => {
   it('applies migrations, writes commands and projections, and reconciles the ledger in SQL', async () => {
-    const app = await boot(dbUrl());
+    const app = await boot(await dbUrl());
     const c = sessionClient(app);
     await signIn(c);
     const mkt = humanMarket(app);
@@ -139,7 +154,7 @@ describe('server persistence (PostgreSQL)', () => {
   });
 
   it('recovers the exact state after a graceful restart', async () => {
-    const url = dbUrl();
+    const url = await dbUrl();
     const app1 = await boot(url);
     const c = sessionClient(app1);
     await signIn(c);
@@ -155,7 +170,7 @@ describe('server persistence (PostgreSQL)', () => {
   });
 
   it('recovers from a crash (no final checkpoint) by replaying the command log', async () => {
-    const url = dbUrl();
+    const url = await dbUrl();
     const app1 = await boot(url);
     const c = sessionClient(app1);
     const { token } = await signIn(c);
@@ -179,7 +194,7 @@ describe('server persistence (PostgreSQL)', () => {
   });
 
   it('handles concurrent submissions from two users without double spending or duplicate orders', async () => {
-    const app = await boot(dbUrl(), { orderBurst: 1000 }); // isolate concurrency from rate limiting
+    const app = await boot(await dbUrl(), { orderBurst: 1000 }); // isolate concurrency from rate limiting
     const alice = sessionClient(app);
     const bob = sessionClient(app);
     await signIn(alice);
@@ -204,7 +219,7 @@ describe('server persistence (PostgreSQL)', () => {
 
   it('fails requests and goes crash-only when a commit fails', async () => {
     let fatal: unknown;
-    const app = await boot(dbUrl(), { onFatal: (e) => (fatal = e) });
+    const app = await boot(await dbUrl(), { onFatal: (e) => (fatal = e) });
     const c = sessionClient(app);
     await signIn(c);
     const mkt = humanMarket(app);
@@ -221,7 +236,7 @@ describe('server persistence (PostgreSQL)', () => {
 
 describe('server HTTP and WebSocket API', () => {
   async function listening() {
-    const app = await boot(dbUrl());
+    const app = await boot(await dbUrl());
     const port = await app.start();
     return { app, base: `http://127.0.0.1:${port}`, ws: `ws://127.0.0.1:${port}/ws` };
   }

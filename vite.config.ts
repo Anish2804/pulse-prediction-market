@@ -1,5 +1,5 @@
 /// <reference types="vitest/config" />
-import { defineConfig } from 'vite';
+import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 import { fileURLToPath, URL } from 'node:url';
@@ -7,9 +7,38 @@ import { fileURLToPath, URL } from 'node:url';
 // GitHub Pages serves the app from /<repo-name>/. Locally and in tests we use '/'.
 const base = process.env.PULSE_BASE ?? '/';
 
+/**
+ * Content Security Policy for production builds. GitHub Pages can't send headers, so it is
+ * injected as a <meta> tag (frame-ancestors can't be set this way; see docs/SECURITY.md).
+ * Scripts only from our own origin; network only to the exchange, the Coinbase feed and Devnet RPC.
+ */
+function csp(): Plugin {
+  const server = process.env.VITE_PULSE_SERVER_URL;
+  const connect = ["'self'", 'wss://ws-feed.exchange.coinbase.com', 'https://api.devnet.solana.com'];
+  if (server) connect.push(new URL(server).origin.replace(/^http/, 'ws'));
+  const policy = [
+    "default-src 'self'",
+    "script-src 'self'",
+    "style-src 'self' 'unsafe-inline'", // React style={{}} attributes (depth bars, chart sizing)
+    "img-src 'self' data:", // wallet icons are data: URIs supplied by the wallet
+    "font-src 'self'",
+    `connect-src ${connect.join(' ')}`,
+    "worker-src 'self'",
+    "object-src 'none'",
+    "base-uri 'self'",
+    "form-action 'self'",
+  ].join('; ');
+  return {
+    name: 'pulse-csp',
+    apply: 'build',
+    transformIndexHtml: (html) => html.replace('<meta charset="UTF-8" />', `<meta charset="UTF-8" />
+    <meta http-equiv="Content-Security-Policy" content="${policy}" />`),
+  };
+}
+
 export default defineConfig({
   base,
-  plugins: [react(), tailwindcss()],
+  plugins: [react(), tailwindcss(), csp()],
   resolve: { alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) } },
   worker: { format: 'es' },
   build: {

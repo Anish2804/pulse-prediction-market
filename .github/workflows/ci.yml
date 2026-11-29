@@ -15,33 +15,94 @@ concurrency:
 
 jobs:
   verify:
-    name: Typecheck · Lint · Unit · Build · E2E
+    name: Audit · Typecheck · Lint · Unit · E2E
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: 24
           cache: npm
       - run: npm ci
+      - name: Dependency audit (fail on high/critical in production dependencies)
+        run: npm audit --omit=dev --audit-level=high
       - run: npm run typecheck
       - run: npm run lint
-      - run: npm run test:coverage
+      - name: Unit, property, component and server integration tests (PGlite)
+        run: npm run test:coverage
       - name: Install Playwright Chromium
         run: npx playwright install --with-deps chromium
-      - name: End-to-end tests (builds and serves the production bundle)
+      - name: End-to-end (demo build, mobile, and multi-user server mode)
         run: npm run e2e
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: failure()
         with:
           name: playwright-report
           path: playwright-report
           retention-days: 7
 
+  postgres:
+    name: Server integration tests on PostgreSQL 17
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_PASSWORD: ci-only-not-a-secret
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 3s --health-retries 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Server tests against real PostgreSQL (a fresh database per test)
+        run: npx vitest run server
+        env:
+          DATABASE_URL_TEST: postgres://postgres:ci-only-not-a-secret@localhost:5432/postgres
+
+  docker:
+    name: Docker image and compose smoke test
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      POSTGRES_PASSWORD: ci-only-not-a-secret
+      PULSE_FEED: sim
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build and start the stack (waits for health checks)
+        run: docker compose up -d --build --wait --wait-timeout 180
+      - name: Smoke test
+        run: |
+          curl -fsS http://localhost:8787/readyz
+          curl -fsS "http://localhost:8787/api/v1/markets?limit=2" | head -c 300; echo
+          curl -fsS http://localhost:8787/metrics | grep -q pulse_db_commit_duration_ms
+          curl -fsSI http://localhost:8080/ | grep -qi "x-content-type-options: nosniff"
+          curl -fsS http://localhost:8080/market/anything | grep -q '<div id="root">'
+      - name: Logs on failure
+        if: failure()
+        run: docker compose logs --no-color | tail -200
+      - run: docker compose down -v
+
+  secrets:
+    name: Secret scan
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: gitleaks/gitleaks-action@v3
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
   deploy:
-    name: Deploy to GitHub Pages
-    needs: verify
+    name: Deploy demo to GitHub Pages
+    needs: [verify, postgres, docker, secrets]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
@@ -51,21 +112,21 @@ jobs:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: 24
           cache: npm
       - run: npm ci
-      - name: Build for /pulse-prediction-market/
+      - name: Build demo-mode client for /pulse-prediction-market/
         run: npm run build
         env:
           PULSE_BASE: /pulse-prediction-market/
       - name: SPA fallback (deep links like /market/<slug> load the app)
         run: cp dist/index.html dist/404.html
-      - uses: actions/configure-pages@v5
-      - uses: actions/upload-pages-artifact@v3
+      - uses: actions/configure-pages@v6
+      - uses: actions/upload-pages-artifact@v5
         with:
           path: dist
       - id: deployment
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@v5

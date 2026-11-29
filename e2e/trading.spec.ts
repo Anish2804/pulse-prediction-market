@@ -142,8 +142,27 @@ test.describe('real-time resilience', () => {
   });
 });
 
+test.describe('console hygiene', () => {
+  test('no page errors or CSP violations on any route', async ({ page }) => {
+    const problems: string[] = [];
+    page.on('pageerror', (e) => problems.push(`pageerror: ${e.message}`));
+    page.on('console', (m) => {
+      if (m.type() === 'error' && /Content Security Policy|Refused to/i.test(m.text())) problems.push(`csp: ${m.text()}`);
+    });
+    await openFresh(page);
+    for (const path of ['/', '/live', '/updown', '/portfolio', '/activity', '/leaderboard', '/wallet', '/settings', '/about', '/no-such-page']) {
+      await page.goto(`${path}?feed=sim`);
+      await expect(page.locator('main')).toBeVisible();
+    }
+    await page.goto('/?feed=sim');
+    await openFirstEventMarket(page);
+    await page.waitForTimeout(500);
+    expect(problems).toEqual([]);
+  });
+});
+
 test.describe('accessibility (axe, WCAG 2.1 AA)', () => {
-  for (const path of ['/', '/portfolio', '/updown', '/wallet', '/about']) {
+  for (const path of ['/', '/portfolio', '/updown', '/wallet', '/about', '/settings', '/leaderboard', '/live']) {
     test(`no serious violations on ${path}`, async ({ page }) => {
       await openFresh(page, path);
       await page.waitForTimeout(800);

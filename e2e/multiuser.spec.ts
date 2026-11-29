@@ -51,7 +51,8 @@ test('two traders in separate browsers trade with each other through the server'
   // least 2¢, so this sits strictly inside the spread and becomes the only best bid.
   const label = (await book.getByRole('button', { name: /^Bid \d+ cents/ }).first().getAttribute('aria-label'))!;
   const price = Number(/^Bid (\d+) cents/.exec(label)![1]) + 1;
-  const shares = Math.ceil(450 / price);
+  // Both legs must meet the $4 minimum: Bob pays `price`, Alice pays `100 - price` per share.
+  const shares = Math.ceil(450 / Math.min(price, 100 - price));
   const bTicket = bob.getByRole('region', { name: /^Trade / });
   await bTicket.getByRole('radio', { name: 'Limit' }).click();
   await bTicket.getByRole('textbox', { name: /Price/ }).fill(String(price));

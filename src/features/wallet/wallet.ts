@@ -37,6 +37,8 @@ export interface SignTxFeature {
 
 export const has = <F extends string>(w: Wallet, f: F) => f in w.features;
 
+export const supportsDevnet = (w: Wallet) => w.chains.includes(DEVNET_CHAIN);
+
 export function isSolanaWallet(w: Wallet): boolean {
   return w.chains.some((c) => c.startsWith('solana:')) && has(w, 'standard:connect') && has(w, 'solana:signMessage');
 }
@@ -96,7 +98,7 @@ export const useWallet = create<WalletState>((set, get) => ({
       const { accounts } = await (w.features as unknown as ConnectFeature)['standard:connect'].connect();
       const account = accounts.find((a) => a.chains.some((c) => c.startsWith('solana:'))) ?? accounts[0];
       if (!account) throw new Error('The wallet did not share an account.');
-      set({ wallet: w, account, status: 'connected' });
+      set({ wallet: w, account, status: 'connected', error: supportsDevnet(w) ? null : 'This wallet does not report Solana Devnet support. Sign-in works, but Devnet receipts need a Devnet-capable wallet (Phantom: enable Testnet mode).' });
     } catch (e) {
       set({ status: 'error', error: friendly(e, 'Connection was cancelled.') });
     }
@@ -109,6 +111,12 @@ export const useWallet = create<WalletState>((set, get) => ({
     try {
       const client = getRuntime().client;
       const challenge = await client.rpc('authNonce', { address: account.address, origin: location.origin });
+      // Defence in depth: never ask the wallet to sign a sign-in message for another site or key.
+      if (!challenge.message.startsWith(`${location.host} wants you to sign in`) || !challenge.message.includes(`
+${account.address}
+`)) {
+        throw new Error('The sign-in request did not match this site or wallet, so it was not signed.');
+      }
       const [out] = await (wallet.features as unknown as SignMessageFeature)['solana:signMessage'].signMessage({ account, message: new TextEncoder().encode(challenge.message) });
       if (!out) throw new Error('No signature returned.');
       const session = await client.rpc('authVerify', { address: account.address, message: challenge.message, signature: Array.from(out.signature) });
