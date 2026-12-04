@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 # Multi-stage build: one stage compiles everything; `server` and `web` are the runnable targets.
 
-FROM node:24-slim AS build
+FROM node:26-slim AS build
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci
@@ -12,7 +12,7 @@ ENV VITE_PULSE_SERVER_URL=${VITE_PULSE_SERVER_URL}
 RUN npm run build:server && npx vite build --outDir dist-web
 
 # ── API / WebSocket server ────────────────────────────────────────────────────────────────
-FROM node:24-slim AS server
+FROM node:26-slim AS server
 ENV NODE_ENV=production
 WORKDIR /app
 COPY package.json package-lock.json ./
