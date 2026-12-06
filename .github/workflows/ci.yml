@@ -125,7 +125,7 @@ jobs:
       - name: SPA fallback (deep links like /market/<slug> load the app)
         run: cp dist/index.html dist/404.html
       # Pinned to the combination verified to work together (newer majors failed to find the artifact).
-      - uses: actions/configure-pages@v5
+      - uses: actions/configure-pages@v6
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist
